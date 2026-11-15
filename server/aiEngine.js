@@ -386,12 +386,18 @@ if (memory?.facts?.favoritePlanet) {
     updatedAt: Date.now()
   });
 } 
-const lower = message.toLowerCase();
+const lower = message
+  .toLowerCase()
+  .replace(/\bwhats\b/g, "what is")
+  .replace(/\bwhat's\b/g, "what is")
+  .replace(/\bim\b/g, "i am")
+  .replace(/\bi'm\b/g, "i am")
+  .replace(/\bfav\b/g, "favorite");
 
 if (
   lower.includes("what is my favorite planet") ||
-  lower.includes("what's my favorite planet") ||
-  lower.includes("do you know my favorite planet")
+  lower.includes("do you know my favorite planet") ||
+  lower.includes("remember my favorite planet")
 ){
   return {
     response:
@@ -424,8 +430,8 @@ if (favoriteColorMatch) {
 }
 if (
   lower.includes("what is my favorite color") ||
-  lower.includes("what's my favorite color") ||
-  lower.includes("do you know my favorite color")
+  lower.includes("do you know my favorite color") ||
+  lower.includes("remember my favorite color")
 ) {
   return {
     response:
