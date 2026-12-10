@@ -10,11 +10,11 @@ export default function TeacherLayout({ children }) {
       <TeacherSidebar />
 
       <div style={{
-        flex: 1,
-        overflow: "auto",
-        padding: "32px",
-        color: "#ffffff"          // ⭐ WHITE TEXT
-      }}>
+  flex: 1,
+  overflow: "auto",
+  padding: "16px",
+  color: "#ffffff"
+}}>
         {children}
       </div>
     </div>

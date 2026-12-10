@@ -5,7 +5,7 @@ export const contentStyles = {
     display: "flex",
     flexDirection: "column",
     background: "#0f172a",
-    padding: "32px",
+    padding: "16px",
     color: "#fff",
     overflow: "hidden"
   },
@@ -30,7 +30,7 @@ export const contentStyles = {
     overflowY: "auto",
     background: "#1e293b",
     borderRadius: "12px",
-    padding: "32px",
+    padding: "20px",
     border: "1px solid #334155"
   },
 
