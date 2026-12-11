@@ -16,9 +16,9 @@ export default function ClassWorkspace() {
       {/* Sidebar */}
       <div
         style={{
-          width: "220px",
+          width: "280px",
           background: "#020617",
-          padding: "20px",
+          padding: "24px",
           borderRight: "1px solid #1e293b",
           display: "flex",
           flexDirection: "column",
@@ -51,23 +51,47 @@ export default function ClassWorkspace() {
           to={`/teacher/class/${classId}/content`}
           style={linkStyle}
         >
-          📄 Content Studio
+          📄 chat & content
         </Link>
 
         <Link
           to={`/teacher/class/${classId}/control`}
           style={linkStyle}
         >
-          🤖 Classroom Assistant
+          🤖 AI Classroom Controls
         </Link>
 
         <Link
           to={`/teacher/class/${classId}/data`}
           style={linkStyle}
         >
-          📊 Class Insights
+          📊 data & Analytics
         </Link>
-      </div>
+
+        {/* Recent Work */}
+      <div
+         style={{
+         marginTop: "24px",
+         borderTop: "1px solid #1e293b",
+          paddingTop: "16px"
+       }}
+      >
+      <div
+           style={{
+          fontSize: "12px",
+           color: "#94a3b8",
+          marginBottom: "10px",
+          textTransform: "uppercase"
+       }}
+    >
+      Recent Work
+    </div>
+
+    <div style={historyItem}>Photosynthesis Quiz</div>
+    <div style={historyItem}>Cell Worksheet</div>
+    <div style={historyItem}>Biology Notes</div>
+  </div>
+</div>
 
       {/* Workspace */}
       <div
@@ -91,4 +115,13 @@ const linkStyle = {
   borderRadius: "10px",
   background: "#111827",
   fontSize: "14px"
+};
+const historyItem = {
+  padding: "10px 12px",
+  borderRadius: "8px",
+  background: "#0f172a",
+  color: "#cbd5e1",
+  fontSize: "13px",
+  marginBottom: "8px",
+  cursor: "pointer"
 };
