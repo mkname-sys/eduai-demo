@@ -71,7 +71,14 @@ useEffect(() => {
   }
 
   return (
-    <div style={styles.page}>
+    <div
+  style={{
+    ...styles.page,
+    height: "100%",
+    display: "flex",
+    flexDirection: "column"
+  }}
+>
       <div style={styles.header}>
         <h1 style={styles.headerTitle}>AI Content Chat — {className}</h1>
         <p style={styles.headerSubtitle}>Generate lessons, worksheets, quizzes, diagrams, and more.</p>
@@ -94,14 +101,12 @@ useEffect(() => {
         )}
       </div>
 
-      <div style={styles.actionsRow}>
-        <button style={styles.macroBtn} onClick={() => sendMessage("Improve the document.")}>✨ Improve</button>
-        <button style={styles.macroBtn} onClick={() => sendMessage("Simplify the document.")}>📝 Simplify</button>
-        <button style={styles.macroBtn} onClick={() => sendMessage("Add worksheet.")}>📋 Worksheet</button>
-        <button style={styles.macroBtn} onClick={() => sendMessage("Add quiz.")}>🧠 Quiz</button>
-        <button style={styles.macroBtn} onClick={() => sendMessage("Add diagram.")}>🎨 Diagram</button>
-        <button style={styles.exportBtn}>🖨️ Export PDF</button>
-      </div>
+      <button
+        style={styles.sendButton}
+        onClick={() => sendMessage()}
+      >
+        {loading ? "Drafting..." : "Compile"}
+      </button>
 
       <div style={styles.inputRow}>
         <input
@@ -110,12 +115,15 @@ useEffect(() => {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Describe the lesson or worksheet you want to draft..."
         />
-        <button
-          style={styles.sendButton}
-          onClick={() => sendMessage()}
-        >
-          {loading ? "Drafting..." : "Compile"}
-        </button>
+
+        <div style={styles.actionsRow}>
+          <button style={styles.macroBtn} onClick={() => sendMessage("Improve the document.")}>✨ Improve</button>
+          <button style={styles.macroBtn} onClick={() => sendMessage("Simplify the document.")}>📝 Simplify</button>
+          <button style={styles.macroBtn} onClick={() => sendMessage("Add worksheet.")}>📋 Worksheet</button>
+          <button style={styles.macroBtn} onClick={() => sendMessage("Add quiz.")}>🧠 Quiz</button>
+          <button style={styles.macroBtn} onClick={() => sendMessage("Add diagram.")}>🎨 Diagram</button>
+          <button style={styles.exportBtn}>🖨️ Export PDF</button>
+        </div>
       </div>
     </div>
   );
