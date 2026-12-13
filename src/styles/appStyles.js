@@ -39,13 +39,13 @@ export const spacing = {
 };
 
 export const appStyles = {
-  // Shell & Floating Sidebar Layout
+// Shell & Sidebar Layout (Restored full-height sidebar)
   shell: {
     display: "flex",
     height: "100dvh",
     width: "100%",
-    padding: "12px",
-    gap: "12px",
+    padding: "0",
+    gap: "0",
     backgroundColor: colors.bgWorkspace,
     color: colors.textPrimary,
     fontFamily: typography.fontSans,
@@ -54,17 +54,18 @@ export const appStyles = {
   },
   sidebar: {
     width: spacing.sidebarWidth,
-    alignSelf: "flex-start",
-    maxHeight: "calc(100dvh - 24px)",
+    height: "100%",
+    alignSelf: "stretch",
     backgroundColor: colors.bgSidebar,
-    border: `1px solid ${colors.borderSubtle}`,
-    borderRadius: spacing.radiusLg,
-    padding: "18px 14px",
+    borderRight: `1px solid ${colors.borderSubtle}`,
+    borderRadius: "0",
+    padding: "20px 14px",
     display: "flex",
     flexDirection: "column",
-    gap: "10px",
+    gap: "12px",
     flexShrink: 0,
-    overflowY: "auto"
+    overflowY: "auto",
+    boxSizing: "border-box"
   },
   workspaceScroll: {
     flex: 1,
@@ -77,8 +78,11 @@ export const appStyles = {
   workspaceInner: {
     width: "100%",
     maxWidth: spacing.contentMaxWidth,
+    minHeight: "100%",
     margin: "0 auto",
-    padding: "28px 28px 48px",
+    padding: "28px 28px 28px",
+    display: "flex",
+    flexDirection: "column",
     boxSizing: "border-box"
   },
 
@@ -217,7 +221,7 @@ export const appStyles = {
   },
 
   // Inputs & Buttons
-  composerBox: {
+composerBox: {
     display: "flex",
     alignItems: "center",
     gap: "10px",
@@ -225,7 +229,11 @@ export const appStyles = {
     border: `1px solid ${colors.borderStrong}`,
     borderRadius: spacing.radiusPill,
     padding: "6px 6px 6px 18px",
+    marginTop: "auto",
     marginBottom: "14px",
+    position: "sticky",
+    bottom: "16px",
+    zIndex: 10,
     boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)"
   },
   inputField: {
