@@ -1,4 +1,4 @@
-// src/App.jsx — CLEAN, WORKING, COPILOT-STYLE ROUTER
+// src/App.jsx — CLEAN, WORKING ROUTER
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
 
@@ -36,11 +36,10 @@ export default function App() {
   return (
     <Router>
       <Routes>
-
-        {/* 🔑 Public Authentication Entry */}
+        {/* Public Authentication Entry */}
         <Route path="/login" element={<Login />} />
 
-        {/* 👑 ADMIN ROUTES */}
+        {/* ADMIN ROUTES */}
         <Route
           path="/admin/users"
           element={
@@ -119,7 +118,7 @@ export default function App() {
           }
         />
 
-        {/* 🟩 TEACHER ROUTES */}
+        {/* TEACHER ROUTES */}
         <Route
           path="/teacher"
           element={
@@ -129,7 +128,7 @@ export default function App() {
           }
         />
 
-        {/* ⭐ THE FIX — COPILOT-STYLE WORKSPACE */}
+        {/* TEACHER CLASS WORKSPACE */}
         <Route
           path="/teacher/class/:classId"
           element={
@@ -170,7 +169,7 @@ export default function App() {
           }
         />
 
-        {/* 🟦 STUDENT ROUTES */}
+        {/* STUDENT ROUTES */}
         <Route
           path="/student"
           element={
@@ -180,9 +179,8 @@ export default function App() {
           }
         />
 
-        {/* 🌐 Fallback */}
+        {/* Fallback */}
         <Route path="*" element={<Navigate to="/login" replace />} />
-
       </Routes>
     </Router>
   );
