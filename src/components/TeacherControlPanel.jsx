@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { controlStyles as styles } from "../styles/teacherControlStyles";
+import { appStyles as styles } from "../styles/appStyles";
 
 export default function TeacherControlPanel() {
   const { classId } = useParams();
@@ -8,15 +8,13 @@ export default function TeacherControlPanel() {
   const [settings, setSettings] = useState(null);
   const [message, setMessage] = useState("");
   const [showConfig, setShowConfig] = useState(false);
-
   const [conversation, setConversation] = useState([]);
 
   useEffect(() => {
     async function loadSettings() {
-     const res = await fetch(
-  `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
-);
-
+      const res = await fetch(
+        `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
+      );
       const data = await res.json();
       setSettings(data);
     }
@@ -41,7 +39,7 @@ export default function TeacherControlPanel() {
 
     try {
       const res = await fetch(
-  "https://eduai-api-iifp.onrender.com/teacher/command",
+        "https://eduai-api-iifp.onrender.com/teacher/command",
         {
           method: "POST",
           headers: {
@@ -64,9 +62,7 @@ export default function TeacherControlPanel() {
         ...prev,
         {
           role: "assistant",
-          text:
-            data.confirmation ||
-            "The class AI has been updated."
+          text: data.confirmation || "The class AI has been updated."
         }
       ]);
     } catch (err) {
@@ -76,8 +72,7 @@ export default function TeacherControlPanel() {
         ...prev,
         {
           role: "assistant",
-          text:
-            "I couldn't update the classroom configuration right now."
+          text: "I couldn't update the classroom configuration right now."
         }
       ]);
     }
@@ -85,123 +80,102 @@ export default function TeacherControlPanel() {
 
   if (!settings) {
     return (
-      <div style={{ padding: 40, color: "#fff" }}>
-        Loading Classroom Assistant...
+      <div style={styles.workspaceInner}>
+        <p style={styles.pageSubtitle}>Loading Classroom Assistant...</p>
       </div>
     );
   }
 
   return (
-    <div style={styles.page}>
-      <div style={styles.header}>
-        <h1 style={styles.headerTitle}>
-          EDUAI Classroom Assistant
-        </h1>
-
-        {conversation.length === 0 && (
-          <p style={styles.headerSubtitle}>
-            How would you like your class AI to behave today?
-          </p>
-        )}
+    <div style={styles.workspaceInner}>
+      <div style={styles.pageHeader}>
+        <h1 style={styles.pageTitle}>AI Controls</h1>
+        <p style={styles.pageSubtitle}>
+          How would you like your class AI to behave today?
+        </p>
       </div>
 
-      <div style={styles.chatArea}>
-        {conversation.map((msg, index) => (
-          <div
-            key={index}
-            style={
-              msg.role === "teacher"
-                ? styles.teacherMessage
-                : styles.assistantMessage
-            }
-          >
-            <div style={styles.messageLabel}>
-              {msg.role === "teacher"
-                ? "Teacher"
-                : "EDUAI"}
+      {conversation.length > 0 && (
+        <div style={{ marginBottom: "18px" }}>
+          {conversation.map((msg, index) => (
+            <div key={index} style={styles.messageRow}>
+              <div style={styles.messageRole}>
+                {msg.role === "teacher" ? "Teacher" : "EDUAI"}
+              </div>
+              <div>{msg.text}</div>
             </div>
+          ))}
+        </div>
+      )}
 
-            <div>{msg.text}</div>
-          </div>
-        ))}
-      </div>
-
-      <div style={styles.inputSection}>
+      <div style={styles.composerBox}>
         <input
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Describe how you'd like your class AI to behave..."
-          style={styles.chatInput}
+          style={styles.inputField}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               sendMessage();
             }
           }}
         />
-
         <button
-          style={styles.sendButton}
+          type="button"
+          style={styles.primaryButton}
           onClick={sendMessage}
         >
           Send
         </button>
       </div>
 
-      <div style={styles.statusPanel}>
+      <div style={styles.panelSection}>
         <button
-          style={styles.configToggle}
+          type="button"
+          style={styles.secondaryButton}
           onClick={() => setShowConfig(!showConfig)}
         >
           {showConfig
-            ? "▲ Current AI Configuration"
-            : "▼ Current AI Configuration"}
+            ? "Hide Current AI Configuration"
+            : "Show Current AI Configuration"}
         </button>
 
         {showConfig && (
-          <>
-            <div style={styles.statusGrid}>
+          <div style={{ ...styles.panelCard, marginTop: "12px" }}>
+            <div style={styles.statsRow}>
               <div>
-                <strong>Tone:</strong> {settings.tone}
+                <div style={styles.statLabel}>Tone</div>
+                <div>{settings.tone}</div>
               </div>
-
               <div>
-                <strong>Strictness:</strong>{" "}
-                {settings.strictness}
+                <div style={styles.statLabel}>Strictness</div>
+                <div>{settings.strictness}</div>
               </div>
-
               <div>
-                <strong>Style:</strong>{" "}
-                {settings.teachingStyle}
+                <div style={styles.statLabel}>Style</div>
+                <div>{settings.teachingStyle}</div>
               </div>
-
               <div>
-                <strong>Reading Level:</strong>{" "}
-                {settings.simplicity}
+                <div style={styles.statLabel}>Reading Level</div>
+                <div>{settings.simplicity}</div>
               </div>
             </div>
 
-            <div style={{ marginTop: "12px" }}>
-              <strong>Blocked Topics:</strong>
-
-              <div style={styles.topicRow}>
-                {(settings.blockedTopics || []).length ===
-                0 ? (
-                  <span>No blocked topics</span>
+            <div>
+              <div style={styles.statLabel}>Blocked Topics</div>
+              <div style={styles.actionToolbar}>
+                {(settings.blockedTopics || []).length === 0 ? (
+                  <span style={styles.pageSubtitle}>No blocked topics</span>
                 ) : (
-                  settings.blockedTopics.map(
-                    (topic, index) => (
-                      <span
-                        key={index}
-                        style={styles.topicBadge}
-                      >
-                        {topic}
-                      </span>
-                    )
-                  )
+                  settings.blockedTopics.map((topic, index) => (
+                    <span key={index} style={styles.pillTag}>
+                      {topic}
+                    </span>
+                  ))
                 )}
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

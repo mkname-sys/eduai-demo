@@ -1,6 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { contentStyles as styles } from "../styles/teacherContentStyles";
+import { appStyles as styles } from "../styles/appStyles";
+
+const SUGGESTED_PROMPTS = [
+  "Generate a Lesson Plan",
+  "Create a Quiz",
+  "Generate a Rubric",
+  "Create a Worksheet",
+  "Generate a Diagram"
+];
 
 export default function TeacherContentChat() {
   const { classId } = useParams();
@@ -12,25 +20,24 @@ export default function TeacherContentChat() {
   const [loading, setLoading] = useState(false);
   const documentBoxRef = useRef(null);
 
-useEffect(() => {
-  async function loadClassData() {
-    const res = await fetch(
-      `https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`
-    );
+  useEffect(() => {
+    async function loadClassData() {
+      const res = await fetch(
+        `https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`
+      );
+      const data = await res.json();
+      setClassName(data.name || classId);
 
-    const data = await res.json();
-    setClassName(data.name || classId);
+      const settingsRes = await fetch(
+        `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
+      );
+      const settingsData = await settingsRes.json();
+      setSettings(settingsData);
+    }
 
-    const settingsRes = await fetch(
-      `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
-    );
+    loadClassData();
+  }, [classId]);
 
-    const settingsData = await settingsRes.json();
-    setSettings(settingsData);
-  }
-
-  loadClassData();
-}, [classId]);
   useEffect(() => {
     if (documentBoxRef.current) {
       documentBoxRef.current.scrollTop = documentBoxRef.current.scrollHeight;
@@ -39,22 +46,24 @@ useEffect(() => {
 
   async function sendMessage(extraInstruction = null) {
     if (loading) return;
-    if (!input.trim() && !extraInstruction) return;
+    const rawText = extraInstruction ?? input.trim();
+    if (!rawText) return;
 
-    const userText = extraInstruction || input.trim();
-    const teacherMsg = { role: "teacher", text: userText };
+    const teacherMsg = { role: "teacher", text: rawText };
     const newHistory = [...messages, teacherMsg];
 
     setMessages(newHistory);
     setLoading(true);
-    setInput("");
+    if (!extraInstruction) {
+      setInput("");
+    }
 
     try {
       const res = await fetch("https://eduai-api-iifp.onrender.com/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: userText,
+          message: rawText,
           history: newHistory,
           currentDocument: documentHtml,
           classId,
@@ -63,7 +72,7 @@ useEffect(() => {
       });
 
       const data = await res.json();
-      setMessages(prev => [...prev, { role: "ai", text: "Document updated." }]);
+      setMessages((prev) => [...prev, { role: "ai", text: "Document updated." }]);
       setDocumentHtml(data.reply || "");
     } finally {
       setLoading(false);
@@ -71,59 +80,105 @@ useEffect(() => {
   }
 
   return (
-    <div
-  style={{
-    ...styles.page,
-    height: "100%",
-    display: "flex",
-    flexDirection: "column"
-  }}
->
-      <div style={styles.header}>
-        <h1 style={styles.headerTitle}>AI Content Chat — {className}</h1>
-        <p style={styles.headerSubtitle}>Generate lessons, worksheets, quizzes, diagrams, and more.</p>
+    <div style={styles.workspaceInner}>
+      <div style={styles.pageHeader}>
+        <h1 style={styles.pageTitle}>Content Studio — {className}</h1>
+        <p style={styles.pageSubtitle}>
+          Create lessons, quizzes, rubrics, worksheets, and diagrams in one workspace.
+        </p>
       </div>
 
-      <div style={styles.documentBox} ref={documentBoxRef}>
-        {documentHtml ? (
-          <div
-            style={styles.documentContent}
-            dangerouslySetInnerHTML={{ __html: documentHtml }}
-          />
-        ) : (
-          <div style={styles.emptyContainer}>
-            <span style={styles.emptyIcon}>📝</span>
-            <h4 style={styles.emptyTitle}>AI Content Generation Terminal</h4>
-            <p style={styles.emptySubtitle}>
-              Request full lessons, study guides, worksheets, quizzes, or inline vector graphics.
-            </p>
+      {documentHtml ? (
+        <div
+          ref={documentBoxRef}
+          style={styles.canvasBox}
+          dangerouslySetInnerHTML={{ __html: documentHtml }}
+        />
+      ) : (
+        <div>
+          <h2 style={styles.heroPromptHeading}>
+            What would you like to create today?
+          </h2>
+          <p style={styles.pageSubtitle}>
+            Start with a suggestion or describe what you need for your class.
+          </p>
+
+          <div style={styles.suggestionGrid}>
+            {SUGGESTED_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                style={styles.suggestionChip}
+                onClick={() => sendMessage(prompt)}
+              >
+                {prompt}
+              </button>
+            ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      <button
-        style={styles.sendButton}
-        onClick={() => sendMessage()}
-      >
-        {loading ? "Drafting..." : "Compile"}
-      </button>
-
-      <div style={styles.inputRow}>
+      <div style={styles.composerBox}>
         <input
-          style={styles.input}
+          style={styles.inputField}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Describe the lesson or worksheet you want to draft..."
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              sendMessage();
+            }
+          }}
+          placeholder="Describe the lesson, quiz, rubric, or worksheet you want to create..."
         />
+        <button
+          type="button"
+          style={styles.primaryButton}
+          onClick={() => sendMessage()}
+          disabled={loading}
+        >
+          {loading ? "Drafting..." : "Compile"}
+        </button>
+      </div>
 
-        <div style={styles.actionsRow}>
-          <button style={styles.macroBtn} onClick={() => sendMessage("Improve the document.")}>✨ Improve</button>
-          <button style={styles.macroBtn} onClick={() => sendMessage("Simplify the document.")}>📝 Simplify</button>
-          <button style={styles.macroBtn} onClick={() => sendMessage("Add worksheet.")}>📋 Worksheet</button>
-          <button style={styles.macroBtn} onClick={() => sendMessage("Add quiz.")}>🧠 Quiz</button>
-          <button style={styles.macroBtn} onClick={() => sendMessage("Add diagram.")}>🎨 Diagram</button>
-          <button style={styles.exportBtn}>🖨️ Export PDF</button>
-        </div>
+      <div style={styles.actionToolbar}>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => sendMessage("Improve the document.")}
+        >
+          Improve
+        </button>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => sendMessage("Simplify the document.")}
+        >
+          Simplify
+        </button>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => sendMessage("Add a worksheet.")}
+        >
+          Worksheet
+        </button>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => sendMessage("Add a quiz.")}
+        >
+          Quiz
+        </button>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => sendMessage("Add a diagram.")}
+        >
+          Diagram
+        </button>
+        <button type="button" style={styles.secondaryButton}>
+          Export PDF
+        </button>
       </div>
     </div>
   );
