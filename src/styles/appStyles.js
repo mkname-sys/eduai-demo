@@ -31,7 +31,7 @@ export const typography = {
 
 export const spacing = {
   sidebarWidth: "260px",
-  contentMaxWidth: "920px",
+  contentMaxWidth: "100%",
   radiusSm: "8px",
   radiusMd: "12px",
   radiusLg: "18px",
@@ -39,24 +39,30 @@ export const spacing = {
 };
 
 export const appStyles = {
-  // Shell & Workspace Layout
+  // Shell & Floating Sidebar Layout
   shell: {
     display: "flex",
     height: "100dvh",
     width: "100%",
+    padding: "12px",
+    gap: "12px",
     backgroundColor: colors.bgWorkspace,
     color: colors.textPrimary,
     fontFamily: typography.fontSans,
+    boxSizing: "border-box",
     overflow: "hidden"
   },
   sidebar: {
     width: spacing.sidebarWidth,
+    alignSelf: "flex-start",
+    maxHeight: "calc(100dvh - 24px)",
     backgroundColor: colors.bgSidebar,
-    borderRight: `1px solid ${colors.borderSubtle}`,
-    padding: "20px 14px",
+    border: `1px solid ${colors.borderSubtle}`,
+    borderRadius: spacing.radiusLg,
+    padding: "18px 14px",
     display: "flex",
     flexDirection: "column",
-    gap: "12px",
+    gap: "10px",
     flexShrink: 0,
     overflowY: "auto"
   },
@@ -72,7 +78,7 @@ export const appStyles = {
     width: "100%",
     maxWidth: spacing.contentMaxWidth,
     margin: "0 auto",
-    padding: "28px 24px 48px",
+    padding: "28px 28px 48px",
     boxSizing: "border-box"
   },
 
@@ -217,9 +223,10 @@ export const appStyles = {
     gap: "10px",
     backgroundColor: colors.bgElevated,
     border: `1px solid ${colors.borderStrong}`,
-    borderRadius: spacing.radiusLg,
-    padding: "8px 8px 8px 16px",
-    marginBottom: "12px"
+    borderRadius: spacing.radiusPill,
+    padding: "6px 6px 6px 18px",
+    marginBottom: "14px",
+    boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)"
   },
   inputField: {
     flex: 1,
@@ -233,16 +240,18 @@ export const appStyles = {
     padding: "6px 0"
   },
   primaryButton: {
+    width: "36px",
+    height: "36px",
+    borderRadius: "50%",
     backgroundColor: colors.accentPrimary,
     color: colors.accentText,
     border: "none",
-    borderRadius: spacing.radiusMd,
-    padding: "9px 16px",
-    fontSize: typography.bodySm,
-    fontWeight: 600,
-    fontFamily: typography.fontSans,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
     cursor: "pointer",
-    flexShrink: 0
+    flexShrink: 0,
+    padding: 0
   },
   secondaryButton: {
     backgroundColor: colors.bgElevated,
