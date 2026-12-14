@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { appStyles as styles } from "../styles/appStyles";
+import { appStyles as styles, colors, spacing, typography } from "../styles/appStyles";
 
 const SUGGESTED_PROMPTS = [
   "Generate a Lesson Plan",
@@ -10,23 +10,31 @@ const SUGGESTED_PROMPTS = [
   "Generate a Diagram"
 ];
 
+const DOCUMENT_ACTIONS = [
+  { label: "Improve", prompt: "Improve the document." },
+  { label: "Simplify", prompt: "Simplify the document." },
+  { label: "Worksheet", prompt: "Add a worksheet." },
+  { label: "Quiz", prompt: "Add a quiz." },
+  { label: "Diagram", prompt: "Add a diagram." }
+];
+
 export default function TeacherContentChat() {
   const { classId } = useParams();
-  const [className, setClassName] = useState("");
   const [settings, setSettings] = useState(null);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState([]);
   const [documentHtml, setDocumentHtml] = useState("");
   const [loading, setLoading] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cardHovered, setCardHovered] = useState(false);
   const documentBoxRef = useRef(null);
+  const menuContainerRef = useRef(null);
 
   useEffect(() => {
     async function loadClassData() {
-      const res = await fetch(
+      await fetch(
         `https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`
       );
-      const data = await res.json();
-      setClassName(data.name || classId);
 
       const settingsRes = await fetch(
         `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
@@ -44,10 +52,26 @@ export default function TeacherContentChat() {
     }
   }, [documentHtml]);
 
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
   async function sendMessage(extraInstruction = null) {
     if (loading) return;
     const rawText = extraInstruction ?? input.trim();
     if (!rawText) return;
+
+    setMenuOpen(false);
 
     const teacherMsg = { role: "teacher", text: rawText };
     const newHistory = [...messages, teacherMsg];
@@ -79,29 +103,165 @@ export default function TeacherContentChat() {
     }
   }
 
+  function handleExportPdf() {
+    setMenuOpen(false);
+    window.print();
+  }
+
+  const showMenuControls = menuOpen || cardHovered;
+
   return (
     <div style={styles.workspaceInner}>
-      <div style={styles.pageHeader}>
-        <h1 style={styles.pageTitle}>Content Studio — {className}</h1>
-        <p style={styles.pageSubtitle}>
-          Create lessons, quizzes, rubrics, worksheets, and diagrams in one workspace.
-        </p>
-      </div>
-
       {documentHtml ? (
         <div
           ref={documentBoxRef}
-          style={styles.canvasBox}
-          dangerouslySetInnerHTML={{ __html: documentHtml }}
-        />
+          onMouseEnter={() => setCardHovered(true)}
+          onMouseLeave={() => setCardHovered(false)}
+          style={{
+            ...styles.canvasBox,
+            position: "relative",
+            paddingTop: "44px"
+          }}
+        >
+          <div
+            ref={menuContainerRef}
+            style={{
+              position: "absolute",
+              top: "12px",
+              right: "12px",
+              zIndex: 15
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Document actions"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              style={{
+                width: "30px",
+                height: "30px",
+                borderRadius: spacing.radiusSm,
+                border: `1px solid ${showMenuControls ? colors.borderStrong : "transparent"}`,
+                backgroundColor: showMenuControls ? colors.bgHover : "transparent",
+                color: colors.textPrimary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                opacity: showMenuControls ? 1 : 0.65,
+                transition: "opacity 0.15s ease, background-color 0.15s ease"
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="5" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="12" cy="19" r="2" />
+              </svg>
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                style={{
+                  position: "absolute",
+                  top: "36px",
+                  right: 0,
+                  minWidth: "168px",
+                  backgroundColor: colors.bgSidebar,
+                  border: `1px solid ${colors.borderStrong}`,
+                  borderRadius: spacing.radiusMd,
+                  padding: "6px",
+                  boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "2px"
+                }}
+              >
+                {DOCUMENT_ACTIONS.map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => sendMessage(action.prompt)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      backgroundColor: "transparent",
+                      border: "none",
+                      borderRadius: spacing.radiusSm,
+                      padding: "8px 10px",
+                      color: colors.textPrimary,
+                      fontSize: typography.bodySm,
+                      fontFamily: typography.fontSans,
+                      cursor: "pointer"
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = colors.bgHover;
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = "transparent";
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+
+                <div
+                  style={{
+                    height: "1px",
+                    backgroundColor: colors.borderSubtle,
+                    margin: "4px 6px"
+                  }}
+                />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPdf}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    backgroundColor: "transparent",
+                    border: "none",
+                    borderRadius: spacing.radiusSm,
+                    padding: "8px 10px",
+                    color: colors.textPrimary,
+                    fontSize: typography.bodySm,
+                    fontFamily: typography.fontSans,
+                    cursor: "pointer"
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = colors.bgHover;
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = "transparent";
+                  }}
+                >
+                  Export PDF
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div dangerouslySetInnerHTML={{ __html: documentHtml }} />
+        </div>
       ) : (
-        <div>
-          <h2 style={styles.heroPromptHeading}>
-            What would you like to create today?
-          </h2>
-          <p style={styles.pageSubtitle}>
-            Start with a suggestion or describe what you need for your class.
-          </p>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            paddingBottom: "24px"
+          }}
+        >
+          <h2 style={styles.heroPromptHeading}>What would you like to create?</h2>
 
           <div style={styles.suggestionGrid}>
             {SUGGESTED_PROMPTS.map((prompt) => (
@@ -154,47 +314,6 @@ export default function TeacherContentChat() {
               <path d="m5 12 7-7 7 7" />
             </svg>
           )}
-        </button>
-      </div>
-
-      <div style={styles.actionToolbar}>
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => sendMessage("Improve the document.")}
-        >
-          Improve
-        </button>
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => sendMessage("Simplify the document.")}
-        >
-          Simplify
-        </button>
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => sendMessage("Add a worksheet.")}
-        >
-          Worksheet
-        </button>
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => sendMessage("Add a quiz.")}
-        >
-          Quiz
-        </button>
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => sendMessage("Add a diagram.")}
-        >
-          Diagram
-        </button>
-        <button type="button" style={styles.secondaryButton}>
-          Export PDF
         </button>
       </div>
     </div>
