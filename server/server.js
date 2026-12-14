@@ -65,45 +65,44 @@ app.post("/student-ai", async (req, res) => {
     }
 
     const globalSettingsSnap = await db
-  .collection("system")
-  .doc("globalSettings")
-  .get();
+      .collection("system")
+      .doc("globalSettings")
+      .get();
 
-const globalSettings =
-  globalSettingsSnap.exists
-    ? globalSettingsSnap.data()
-    : {};
+    const globalSettings =
+      globalSettingsSnap.exists
+        ? globalSettingsSnap.data()
+        : {};
 
-const combinedBlockedTopics = [
-  ...(globalSettings.blockedTopics || []),
-  ...(classroomRules.blockedTopics || [])
-];
+    const combinedBlockedTopics = [
+      ...(globalSettings.blockedTopics || []),
+      ...(classroomRules.blockedTopics || [])
+    ];
 
-const safetyStatus = runSafetyChecks(
-  message,
-  combinedBlockedTopics
-);
+    const safetyStatus = runSafetyChecks(
+      message,
+      combinedBlockedTopics
+    );
     if (!safetyStatus.allowed) {
+      if (classId && classId !== "global-hub") {
+        await db
+          .collection("classes")
+          .doc(classId)
+          .collection("activityLogs")
+          .add({
+            message,
+            topic: "Blocked Topic",
+            mode: "blocked",
+            status: "blocked",
+            timestamp: new Date().toISOString()
+          });
+      }
 
-  if (classId && classId !== "global-hub") {
-    await db
-      .collection("classes")
-      .doc(classId)
-      .collection("activityLogs")
-      .add({
-        message,
-        topic: "Blocked Topic",
-        mode: "blocked",
-        status: "blocked",
-        timestamp: new Date().toISOString()
+      return res.json({
+        reply: safetyStatus.message,
+        mode: "blocked"
       });
-  }
-
-  return res.json({
-    reply: safetyStatus.message,
-    mode: "blocked"
-  });
-}
+    }
 
     const result = await handleStudentMessage(
       message,
@@ -151,11 +150,16 @@ app.post("/ai", async (req, res) => {
       history
     });
 
-    res.json({ reply: result.html, mode: result.mode || "document" });
+    res.json({
+      reply: result.html,
+      mode: result.mode || "document",
+      docAction: result.docAction || "new"
+    });
   } catch (error) {
     console.error("Teacher content route error:", error);
     res.status(500).json({
-      reply: "<p>Sorry, EDUAI content creation engine encountered an issue. Try again.</p>"
+      reply: "<p>Sorry, EDUAI content creation engine encountered an issue. Try again.</p>",
+      docAction: "new"
     });
   }
 });
@@ -167,27 +171,27 @@ app.post("/teacher/command", async (req, res) => {
   try {
     const { message, command, classId } = req.body;
 
-    const teacherMessage = message || command || "";   // ⭐ SAFE
+    const teacherMessage = message || command || "";
 
-let effectiveSettings = {};
+    let effectiveSettings = {};
 
-if (classId) {
-  const classSnap = await db
-    .collection("classes")
-    .doc(classId)
-    .get();
+    if (classId) {
+      const classSnap = await db
+        .collection("classes")
+        .doc(classId)
+        .get();
 
-  if (classSnap.exists) {
-    effectiveSettings =
-      classSnap.data().settings || {};
-  }
-}
+      if (classSnap.exists) {
+        effectiveSettings =
+          classSnap.data().settings || {};
+      }
+    }
 
-const result = await processTeacherCommand(
-  teacherMessage,
-  effectiveSettings,
-  classId
-);
+    const result = await processTeacherCommand(
+      teacherMessage,
+      effectiveSettings,
+      classId
+    );
 
     if (classId) {
       await db.collection("classes").doc(classId).update({ settings: result.settings });
@@ -296,7 +300,8 @@ app.get("/teacher/settings", async (req, res) => {
     res.status(500).json({ error: "Failed to read configuration mapping states." });
   }
 });
- // =============================================================
+
+// =============================================================
 // 🟨 6. CLASS INFORMATION ROUTE
 // =============================================================
 app.get("/class/info", async (req, res) => {

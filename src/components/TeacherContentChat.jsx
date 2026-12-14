@@ -18,17 +18,34 @@ const DOCUMENT_ACTIONS = [
   { label: "Diagram", prompt: "Add a diagram." }
 ];
 
+function extractDocumentTitle(html, fallbackIndex = 1) {
+  if (!html) return `Draft ${fallbackIndex}`;
+  const headingMatch = html.match(/<h[1-3][^>]*>(.*?)<\/h[1-3]>/i);
+  if (headingMatch && headingMatch[1]) {
+    const plainText = headingMatch[1].replace(/<[^>]+>/g, "").trim();
+    if (plainText) return plainText.slice(0, 42);
+  }
+  return `Draft ${fallbackIndex}`;
+}
+
 export default function TeacherContentChat() {
   const { classId } = useParams();
   const [settings, setSettings] = useState(null);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState([]);
-  const [documentHtml, setDocumentHtml] = useState("");
+  const [versions, setVersions] = useState([]);
+  const [activeVersionIndex, setActiveVersionIndex] = useState(-1);
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cardHovered, setCardHovered] = useState(false);
   const documentBoxRef = useRef(null);
   const menuContainerRef = useRef(null);
+
+  const activeVersion =
+    activeVersionIndex >= 0 && versions[activeVersionIndex]
+      ? versions[activeVersionIndex]
+      : null;
+  const documentHtml = activeVersion ? activeVersion.html : "";
 
   useEffect(() => {
     async function loadClassData() {
@@ -50,7 +67,7 @@ export default function TeacherContentChat() {
     if (documentBoxRef.current) {
       documentBoxRef.current.scrollTop = documentBoxRef.current.scrollHeight;
     }
-  }, [documentHtml]);
+  }, [documentHtml, messages.length, loading]);
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -73,7 +90,11 @@ export default function TeacherContentChat() {
 
     setMenuOpen(false);
 
-    const teacherMsg = { role: "teacher", text: rawText };
+    const teacherMsg = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      role: "teacher",
+      text: rawText
+    };
     const newHistory = [...messages, teacherMsg];
 
     setMessages(newHistory);
@@ -88,7 +109,7 @@ export default function TeacherContentChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: rawText,
-          history: newHistory,
+          history: newHistory.map(({ role, text }) => ({ role, text })),
           currentDocument: documentHtml,
           classId,
           behaviorSettings: settings
@@ -96,8 +117,40 @@ export default function TeacherContentChat() {
       });
 
       const data = await res.json();
-      setMessages((prev) => [...prev, { role: "ai", text: "Document updated." }]);
-      setDocumentHtml(data.reply || "");
+      const nextHtml = data.reply || "";
+
+      if (nextHtml) {
+        setVersions((prev) => {
+          const nextIndex = prev.length;
+          const nextEntry = {
+            id: `${Date.now()}-${nextIndex}`,
+            title: extractDocumentTitle(nextHtml, nextIndex + 1),
+            prompt: rawText,
+            html: nextHtml
+          };
+          const updated = [...prev, nextEntry];
+          setActiveVersionIndex(updated.length - 1);
+          return updated;
+        });
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${Date.now()}-ai-${Math.random().toString(36).slice(2, 7)}`,
+          role: "ai",
+          text: nextHtml ? "Updated document." : "No content returned."
+        }
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${Date.now()}-err-${Math.random().toString(36).slice(2, 7)}`,
+          role: "ai",
+          text: "Could not reach EDUAI right now."
+        }
+      ]);
     } finally {
       setLoading(false);
     }
@@ -109,10 +162,38 @@ export default function TeacherContentChat() {
   }
 
   const showMenuControls = menuOpen || cardHovered;
+  const teacherMessages = messages.filter((m) => m.role === "teacher");
 
   return (
     <div style={styles.workspaceInner}>
-      {documentHtml ? (
+      <style>{`
+        @keyframes eduaiDotBounce {
+          0%, 80%, 100% {
+            transform: translateY(0);
+            opacity: 0.35;
+          }
+          40% {
+            transform: translateY(-4px);
+            opacity: 1;
+          }
+        }
+        .eduai-thinking-dot {
+          display: inline-block;
+          width: 6px;
+          height: 6px;
+          border-radius: 9999px;
+          background-color: currentColor;
+          animation: eduaiDotBounce 1.2s infinite ease-in-out;
+        }
+        .eduai-thinking-dot:nth-child(2) {
+          animation-delay: 0.15s;
+        }
+        .eduai-thinking-dot:nth-child(3) {
+          animation-delay: 0.3s;
+        }
+      `}</style>
+
+      {documentHtml || teacherMessages.length > 0 || loading ? (
         <div
           ref={documentBoxRef}
           onMouseEnter={() => setCardHovered(true)}
@@ -120,136 +201,237 @@ export default function TeacherContentChat() {
           style={{
             ...styles.canvasBox,
             position: "relative",
-            paddingTop: "44px"
+            paddingTop: documentHtml ? "44px" : "20px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "18px"
           }}
         >
-          <div
-            ref={menuContainerRef}
-            style={{
-              position: "absolute",
-              top: "12px",
-              right: "12px",
-              zIndex: 15
-            }}
-          >
-            <button
-              type="button"
-              aria-label="Document actions"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((prev) => !prev)}
+          {teacherMessages.length > 0 && (
+            <div
               style={{
-                width: "30px",
-                height: "30px",
-                borderRadius: spacing.radiusSm,
-                border: `1px solid ${showMenuControls ? colors.borderStrong : "transparent"}`,
-                backgroundColor: showMenuControls ? colors.bgHover : "transparent",
-                color: colors.textPrimary,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-                opacity: showMenuControls ? 1 : 0.65,
-                transition: "opacity 0.15s ease, background-color 0.15s ease"
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                paddingBottom: documentHtml ? "14px" : "4px",
+                borderBottom: documentHtml
+                  ? `1px solid ${colors.borderSubtle}`
+                  : "none"
               }}
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="5" r="2" />
-                <circle cx="12" cy="12" r="2" />
-                <circle cx="12" cy="19" r="2" />
-              </svg>
-            </button>
-
-            {menuOpen && (
-              <div
-                role="menu"
-                style={{
-                  position: "absolute",
-                  top: "36px",
-                  right: 0,
-                  minWidth: "168px",
-                  backgroundColor: colors.bgSidebar,
-                  border: `1px solid ${colors.borderStrong}`,
-                  borderRadius: spacing.radiusMd,
-                  padding: "6px",
-                  boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px"
-                }}
-              >
-                {DOCUMENT_ACTIONS.map((action) => (
-                  <button
-                    key={action.label}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => sendMessage(action.prompt)}
-                    style={{
-                      width: "100%",
-                      textAlign: "left",
-                      backgroundColor: "transparent",
-                      border: "none",
-                      borderRadius: spacing.radiusSm,
-                      padding: "8px 10px",
-                      color: colors.textPrimary,
-                      fontSize: typography.bodySm,
-                      fontFamily: typography.fontSans,
-                      cursor: "pointer"
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = colors.bgHover;
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = "transparent";
-                    }}
-                  >
-                    {action.label}
-                  </button>
-                ))}
-
+              {teacherMessages.map((msg) => (
                 <div
+                  key={msg.id}
                   style={{
-                    height: "1px",
-                    backgroundColor: colors.borderSubtle,
-                    margin: "4px 6px"
-                  }}
-                />
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportPdf}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    backgroundColor: "transparent",
-                    border: "none",
-                    borderRadius: spacing.radiusSm,
-                    padding: "8px 10px",
+                    alignSelf: "flex-end",
+                    maxWidth: "82%",
+                    backgroundColor: colors.bgElevated,
+                    border: `1px solid ${colors.borderSubtle}`,
                     color: colors.textPrimary,
+                    borderRadius: spacing.radiusMd,
+                    padding: "9px 13px",
                     fontSize: typography.bodySm,
-                    fontFamily: typography.fontSans,
-                    cursor: "pointer"
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = colors.bgHover;
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = "transparent";
+                    lineHeight: 1.45
                   }}
                 >
-                  Export PDF
-                </button>
-              </div>
-            )}
-          </div>
+                  {msg.text}
+                </div>
+              ))}
+            </div>
+          )}
 
-          <div dangerouslySetInnerHTML={{ __html: documentHtml }} />
+          {versions.length > 1 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                flexWrap: "wrap"
+              }}
+            >
+              {versions.map((ver, idx) => {
+                const isActive = idx === activeVersionIndex;
+                return (
+                  <button
+                    key={ver.id}
+                    type="button"
+                    onClick={() => setActiveVersionIndex(idx)}
+                    style={{
+                      backgroundColor: isActive ? colors.accentBg : colors.bgElevated,
+                      color: isActive ? colors.accentText : colors.textSecondary,
+                      border: `1px solid ${
+                        isActive ? colors.accentBg : colors.borderSubtle
+                      }`,
+                      borderRadius: spacing.radiusPill,
+                      padding: "4px 10px",
+                      fontSize: "12px",
+                      fontWeight: isActive ? 600 : 400,
+                      cursor: "pointer"
+                    }}
+                  >
+                    v{idx + 1}: {ver.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {documentHtml && (
+            <div style={{ position: "relative" }}>
+              <div
+                ref={menuContainerRef}
+                style={{
+                  position: "absolute",
+                  top: "-32px",
+                  right: 0,
+                  zIndex: 15
+                }}
+              >
+                <button
+                  type="button"
+                  aria-label="Document actions"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  style={{
+                    width: "30px",
+                    height: "30px",
+                    borderRadius: spacing.radiusSm,
+                    border: `1px solid ${
+                      showMenuControls ? colors.borderStrong : "transparent"
+                    }`,
+                    backgroundColor: showMenuControls
+                      ? colors.bgHover
+                      : "transparent",
+                    color: colors.textPrimary,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    opacity: showMenuControls ? 1 : 0.65,
+                    transition: "opacity 0.15s ease, background-color 0.15s ease"
+                  }}
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="5" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="12" cy="19" r="2" />
+                  </svg>
+                </button>
+
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    style={{
+                      position: "absolute",
+                      top: "36px",
+                      right: 0,
+                      minWidth: "168px",
+                      backgroundColor: colors.bgSidebar,
+                      border: `1px solid ${colors.borderStrong}`,
+                      borderRadius: spacing.radiusMd,
+                      padding: "6px",
+                      boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "2px"
+                    }}
+                  >
+                    {DOCUMENT_ACTIONS.map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => sendMessage(action.prompt)}
+                        style={{
+                          width: "100%",
+                          textAlign: "left",
+                          backgroundColor: "transparent",
+                          border: "none",
+                          borderRadius: spacing.radiusSm,
+                          padding: "8px 10px",
+                          color: colors.textPrimary,
+                          fontSize: typography.bodySm,
+                          fontFamily: typography.fontSans,
+                          cursor: "pointer"
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.backgroundColor = colors.bgHover;
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.backgroundColor = "transparent";
+                        }}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+
+                    <div
+                      style={{
+                        height: "1px",
+                        backgroundColor: colors.borderSubtle,
+                        margin: "4px 6px"
+                      }}
+                    />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportPdf}
+                      style={{
+                        width: "100%",
+                        textAlign: "left",
+                        backgroundColor: "transparent",
+                        border: "none",
+                        borderRadius: spacing.radiusSm,
+                        padding: "8px 10px",
+                        color: colors.textPrimary,
+                        fontSize: typography.bodySm,
+                        fontFamily: typography.fontSans,
+                        cursor: "pointer"
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = colors.bgHover;
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = "transparent";
+                      }}
+                    >
+                      Export PDF
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div dangerouslySetInnerHTML={{ __html: documentHtml }} />
+            </div>
+          )}
+
+          {loading && (
+            <div
+              aria-live="polite"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                color: colors.textSecondary,
+                fontSize: typography.bodySm,
+                padding: "4px 2px"
+              }}
+            >
+              <span>Thinking</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                <span className="eduai-thinking-dot" />
+                <span className="eduai-thinking-dot" />
+                <span className="eduai-thinking-dot" />
+              </span>
+            </div>
+          )}
         </div>
       ) : (
         <div
@@ -298,7 +480,11 @@ export default function TeacherContentChat() {
           aria-label="Send"
         >
           {loading ? (
-            <span style={{ fontSize: "12px", fontWeight: 700 }}>•••</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <span className="eduai-thinking-dot" />
+              <span className="eduai-thinking-dot" />
+              <span className="eduai-thinking-dot" />
+            </span>
           ) : (
             <svg
               width="18"

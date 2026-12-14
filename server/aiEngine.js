@@ -9,6 +9,7 @@ import {
   getStudentMemory,
   updateStudentMemory
 } from "./studentMemory.js";
+
 const ai = new OpenAI({
   apiKey: process.env.OPENROUTER_API_KEY,
   baseURL: "https://openrouter.ai/api/v1",
@@ -314,8 +315,8 @@ export async function handleStudentMessage(
 ) {
   const globalMemory = await getGlobalMemory();
 
-const persistentMemory =
-  await getStudentMemory(studentId);
+  const persistentMemory =
+    await getStudentMemory(studentId);
 
   if (!globalMemory.firstTimeStudentGreeting) {
     await updateGlobalMemory({ firstTimeStudentGreeting: true });
@@ -352,96 +353,99 @@ Ask me anything — let's learn together!
 
   const memoryKey = `${studentId}_${classId}`;
   if (!studentMemory[memoryKey]) {
-  studentMemory[memoryKey] = {
-    topic: lastContext.topic || null,
-    lastUserMessage: lastContext.lastUserMessage || null,
-    lastAiMessage: lastContext.lastAiMessage || null,
-    facts: {}
-  };
-}
+    studentMemory[memoryKey] = {
+      topic: lastContext.topic || null,
+      lastUserMessage: lastContext.lastUserMessage || null,
+      lastAiMessage: lastContext.lastAiMessage || null,
+      facts: {}
+    };
+  }
   const memory = studentMemory[memoryKey];
   const favoritePlanetMatch =
-  message.match(/my favorite planet is (.+)/i);
+    message.match(/my favorite planet is (.+)/i);
 
-if (favoritePlanetMatch) {
-  memory.facts.favoritePlanet =
-    favoritePlanetMatch[1].trim();
+  if (favoritePlanetMatch) {
+    memory.facts.favoritePlanet =
+      favoritePlanetMatch[1].trim();
 
-  await updateStudentMemory(studentId, {
-    facts: memory.facts,
-    updatedAt: Date.now()
-  });
+    await updateStudentMemory(studentId, {
+      facts: memory.facts,
+      updatedAt: Date.now()
+    });
 
-  return {
-    response:
-      `Got it! I'll remember that your favorite planet is ${memory.facts.favoritePlanet}.`,
-    mode: "memory",
-    topic: null
-  };
-}
+    return {
+      response:
+        `Got it! I'll remember that your favorite planet is ${memory.facts.favoritePlanet}.`,
+      mode: "memory",
+      topic: null
+    };
+  }
 
-if (memory?.facts?.favoritePlanet) {
-  await updateStudentMemory(studentId, {
-    facts: memory.facts,
-    updatedAt: Date.now()
-  });
-} 
-const lower = message
-  .toLowerCase()
-  .replace(/\bwhats\b/g, "what is")
-  .replace(/\bwhat's\b/g, "what is")
-  .replace(/\bim\b/g, "i am")
-  .replace(/\bi'm\b/g, "i am")
-  .replace(/\bfav\b/g, "favorite");
+  if (memory?.facts?.favoritePlanet) {
+    await updateStudentMemory(studentId, {
+      facts: memory.facts,
+      updatedAt: Date.now()
+    });
+  }
 
-if (
-  lower.includes("what is my favorite planet") ||
-  lower.includes("do you know my favorite planet") ||
-  lower.includes("remember my favorite planet")
-){
-  return {
-    response:
-  persistentMemory?.facts?.favoritePlanet
-    ? `Your favorite planet is ${persistentMemory.facts.favoritePlanet}.`
-    : "I don't know your favorite planet yet.",
-    mode: "memory",
-    topic: null
-  };
-}
+  const lower = message
+    .toLowerCase()
+    .replace(/\bwhats\b/g, "what is")
+    .replace(/\bwhat's\b/g, "what is")
+    .replace(/\bim\b/g, "i am")
+    .replace(/\bi'm\b/g, "i am")
+    .replace(/\bfav\b/g, "favorite");
 
-const favoriteColorMatch =
-  message.match(/my favorite color is (.+)/i);
+  if (
+    lower.includes("what is my favorite planet") ||
+    lower.includes("do you know my favorite planet") ||
+    lower.includes("remember my favorite planet")
+  ) {
+    return {
+      response:
+        persistentMemory?.facts?.favoritePlanet
+          ? `Your favorite planet is ${persistentMemory.facts.favoritePlanet}.`
+          : "I don't know your favorite planet yet.",
+      mode: "memory",
+      topic: null
+    };
+  }
 
-if (favoriteColorMatch) {
-  memory.facts.favoriteColor =
-    favoriteColorMatch[1].trim();
+  const favoriteColorMatch =
+    message.match(/my favorite color is (.+)/i);
 
-  await updateStudentMemory(studentId, {
-    facts: memory.facts,
-    updatedAt: Date.now()
-  });
+  if (favoriteColorMatch) {
+    memory.facts.favoriteColor =
+      favoriteColorMatch[1].trim();
 
-  return {
-    response:
-      `Got it! I'll remember that your favorite color is ${memory.facts.favoriteColor}.`,
-    mode: "memory",
-    topic: null
-  };
-}
-if (
-  lower.includes("what is my favorite color") ||
-  lower.includes("do you know my favorite color") ||
-  lower.includes("remember my favorite color")
-) {
-  return {
-    response:
-      persistentMemory?.facts?.favoriteColor
-        ? `Your favorite color is ${persistentMemory.facts.favoriteColor}.`
-        : "I don't know your favorite color yet.",
-    mode: "memory",
-    topic: null
-  };
-}
+    await updateStudentMemory(studentId, {
+      facts: memory.facts,
+      updatedAt: Date.now()
+    });
+
+    return {
+      response:
+        `Got it! I'll remember that your favorite color is ${memory.facts.favoriteColor}.`,
+      mode: "memory",
+      topic: null
+    };
+  }
+
+  if (
+    lower.includes("what is my favorite color") ||
+    lower.includes("do you know my favorite color") ||
+    lower.includes("remember my favorite color")
+  ) {
+    return {
+      response:
+        persistentMemory?.facts?.favoriteColor
+          ? `Your favorite color is ${persistentMemory.facts.favoriteColor}.`
+          : "I don't know your favorite color yet.",
+      mode: "memory",
+      topic: null
+    };
+  }
+
   const db = admin.firestore();
 
   const safetyStatus = runSafetyChecks(message, runtimeSettings.blockedTopics);
@@ -454,23 +458,23 @@ if (
       safetyTriggered: true
     });
     if (classId !== "global-hub") {
-  try {
-    await db
-      .collection("classes")
-      .doc(classId)
-      .collection("activityLogs")
-      .add({
-        message,
-        topic: memory.topic || "Blocked Topic",
-        mode: "blocked",
-        status: "blocked",
-        studentState: detectStudentState(message),
-        timestamp: new Date().toISOString()
-      });
-  } catch (err) {
-    console.error("Blocked log error:", err);
-  }
-}
+      try {
+        await db
+          .collection("classes")
+          .doc(classId)
+          .collection("activityLogs")
+          .add({
+            message,
+            topic: memory.topic || "Blocked Topic",
+            mode: "blocked",
+            status: "blocked",
+            studentState: detectStudentState(message),
+            timestamp: new Date().toISOString()
+          });
+      } catch (err) {
+        console.error("Blocked log error:", err);
+      }
+    }
 
     return {
       response:
@@ -483,23 +487,23 @@ if (
   const topic = detectTopic(message) || memory.topic;
   const continuation = isContinuation(message, memory);
   const memoryFacts =
-  persistentMemory?.facts
-    ? `
+    persistentMemory?.facts
+      ? `
 
 Known Student Facts:
 ${Object.entries(persistentMemory.facts)
   .map(([key, value]) => `- ${key}: ${value}`)
   .join("\n")}
 `
-    : "";
+      : "";
 
-const prompt = buildPrompt(
-  `${memoryFacts}\n\n${message}`,
-  topic,
-  continuation,
-  memory,
-  runtimeSettings
-);
+  const prompt = buildPrompt(
+    `${memoryFacts}\n\n${message}`,
+    topic,
+    continuation,
+    memory,
+    runtimeSettings
+  );
 
   let aiResponse = "";
 
@@ -568,6 +572,35 @@ const prompt = buildPrompt(
   };
 }
 
+function detectDocumentIntent(message = "", currentDocument = "") {
+  const text = String(message || "").trim().toLowerCase();
+  if (!currentDocument || !currentDocument.trim()) {
+    return "new";
+  }
+
+  const continuationPatterns = [
+    /\b(improve|refine|polish|revise|rewrite|edit|update|fix)\b/,
+    /\b(simplify|shorter|shorten|easier|simpler|expand|elaborate|continue|more detail)\b/,
+    /\b(add a|add an|include a|include an|append|attach)\b.*\b(quiz|worksheet|rubric|diagram|section|questions|examples|activity)\b/,
+    /\b(this|that|it|current document|the lesson|the quiz|the worksheet|the rubric)\b/
+  ];
+
+  const newTopicPatterns = [
+    /^(create|generate|make|build|write)\s+(a|an|the)?\s*(new\s+)?(lesson|quiz|rubric|worksheet|diagram|unit|test|study guide)\b/,
+    /\bnew (lesson|quiz|rubric|worksheet|diagram|topic|document)\b/
+  ];
+
+  if (newTopicPatterns.some((re) => re.test(text))) {
+    return "new";
+  }
+
+  if (continuationPatterns.some((re) => re.test(text))) {
+    return "update";
+  }
+
+  return "update";
+}
+
 // 🟩 TEACHER CONTENT ENGINE (AI Content Chat)
 export async function generateTeacherDocument({
   message,
@@ -586,14 +619,25 @@ export async function generateTeacherDocument({
 <p>Describe any topic, lesson plan, or assignment, and I'll create clean, structured HTML you can export as a PDF.</p>
 <p>Type your first request to begin building content.</p>
       `.trim(),
-      mode: "document"
+      mode: "document",
+      docAction: "new"
     };
   }
 
-  const systemPrompt = `You are an EDUAI curriculum assistant.
+  const docAction = detectDocumentIntent(message, currentDocument);
+
+  const systemPrompt =
+    docAction === "update" && currentDocument
+      ? `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
 Use <h2>, <h3>, <p>, <ul>, <li>, <strong>.
-Do NOT use markdown code fences.`;
+Do NOT use markdown code fences.
+You are updating or extending an existing classroom document. Preserve existing sections unless asked to simplify or revise them, and integrate the teacher's requested change cleanly into the full HTML document.`
+      : `You are an EDUAI curriculum assistant.
+ALWAYS output clean HTML only.
+Use <h2>, <h3>, <p>, <ul>, <li>, <strong>.
+Do NOT use markdown code fences.
+Create a complete, well-structured HTML classroom document for the teacher's requested topic.`;
 
   const messages = [
     { role: "system", content: systemPrompt },
@@ -603,10 +647,10 @@ Do NOT use markdown code fences.`;
     }))
   ];
 
-  if (currentDocument) {
+  if (docAction === "update" && currentDocument) {
     messages.push({
       role: "system",
-      content: `[CURRENT DOCUMENT]:\n${currentDocument}\n\nAppend or modify based on teacher request.`
+      content: `[EXISTING DOCUMENT]:\n${currentDocument}\n\nUpdate or append to this document according to the teacher's request and return the complete HTML.`
     });
   }
 
@@ -640,5 +684,5 @@ Do NOT use markdown code fences.`;
   if (htmlReply.startsWith("```"))
     htmlReply = htmlReply.replace(/^```/, "").replace(/```$/, "").trim();
 
-  return { html: htmlReply, mode: "document" };
+  return { html: htmlReply, mode: "document", docAction };
 }
