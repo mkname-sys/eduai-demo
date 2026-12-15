@@ -73,7 +73,7 @@ export default function TeacherContentChat() {
               activeVersionIndex:
                 typeof t.activeVersionIndex === "number" &&
                 t.activeVersionIndex >= 0
-                  ? t.activeVersionIndex
+                  ? Math.min(t.activeVersionIndex, migratedVersions.length - 1)
                   : migratedVersions.length - 1,
               isOpen: t.isOpen !== false,
               updatedAt: t.updatedAt || Date.now()
@@ -214,6 +214,49 @@ export default function TeacherContentChat() {
           : t
       )
     );
+    if (viewBoxRef.current) {
+      viewBoxRef.current.scrollTop = 0;
+    }
+  }
+
+  function handleDeleteVersion(e, versionIndex) {
+    e.stopPropagation();
+    if (!activeTab) return;
+
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTab.id) return t;
+        const nextVersions = t.versions.filter((_, idx) => idx !== versionIndex);
+
+        if (nextVersions.length === 0) {
+          return {
+            ...t,
+            versions: [],
+            activeVersionIndex: -1,
+            title: "Untitled Draft",
+            updatedAt: Date.now()
+          };
+        }
+
+        let nextActiveIdx = t.activeVersionIndex;
+        if (versionIndex < t.activeVersionIndex) {
+          nextActiveIdx = t.activeVersionIndex - 1;
+        } else if (versionIndex === t.activeVersionIndex) {
+          nextActiveIdx = Math.min(versionIndex, nextVersions.length - 1);
+        } else {
+          nextActiveIdx = Math.min(nextActiveIdx, nextVersions.length - 1);
+        }
+
+        return {
+          ...t,
+          versions: nextVersions,
+          activeVersionIndex: nextActiveIdx,
+          title: nextVersions[nextActiveIdx]?.title || t.title,
+          updatedAt: Date.now()
+        };
+      })
+    );
+
     if (viewBoxRef.current) {
       viewBoxRef.current.scrollTop = 0;
     }
@@ -401,7 +444,7 @@ export default function TeacherContentChat() {
           padding-left: 22px;
         }
         .eduai-inline-prose li {
-          margin-bottom: 6px;
+          margin-bottom: 8px;
         }
         .eduai-inline-prose blockquote {
           margin: 14px 0;
@@ -411,10 +454,43 @@ export default function TeacherContentChat() {
           border-radius: 0 ${spacing.radiusMd} ${spacing.radiusMd} 0;
           color: ${colors.textPrimary};
         }
+
+        @media print {
+          .eduai-no-print {
+            display: none !important;
+          }
+          .eduai-print-scroll {
+            overflow: visible !important;
+            height: auto !important;
+            padding: 0 !important;
+          }
+          .eduai-inline-prose,
+          .eduai-inline-prose h1,
+          .eduai-inline-prose h2,
+          .eduai-inline-prose h3,
+          .eduai-inline-prose p,
+          .eduai-inline-prose li,
+          .eduai-inline-prose blockquote {
+            color: #111111 !important;
+            background: transparent !important;
+            max-width: 100% !important;
+          }
+          .eduai-inline-prose blockquote {
+            border-left-color: #111111 !important;
+          }
+          .eduai-inline-prose h2,
+          .eduai-inline-prose h3,
+          .eduai-inline-prose p,
+          .eduai-inline-prose li,
+          .eduai-inline-prose blockquote {
+            break-inside: avoid;
+          }
+        }
       `}</style>
 
       {/* Top Browser-Style Tab Strip */}
       <div
+        className="eduai-no-print"
         style={{
           display: "flex",
           alignItems: "center",
@@ -629,9 +705,10 @@ export default function TeacherContentChat() {
         )}
       </div>
 
-      {/* Version Strip (v1, v2, v3...) */}
+      {/* Version Strip (v1, v2, v3... with Delete) */}
       {versions.length > 0 && (
         <div
+          className="eduai-no-print"
           style={{
             display: "flex",
             alignItems: "center",
@@ -644,34 +721,54 @@ export default function TeacherContentChat() {
           {versions.map((ver, idx) => {
             const isSelected = idx === activeTab.activeVersionIndex;
             return (
-              <button
+              <div
                 key={ver.id}
-                type="button"
                 onClick={() => handleSelectVersion(idx)}
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
                   backgroundColor: isSelected ? colors.accentBg : "transparent",
                   color: isSelected ? colors.accentText : colors.textSecondary,
                   border: `1px solid ${
                     isSelected ? colors.accentBg : colors.borderSubtle
                   }`,
                   borderRadius: spacing.radiusPill,
-                  padding: "3px 10px",
+                  padding: "3px 9px",
                   fontSize: "12px",
                   fontWeight: isSelected ? 600 : 400,
                   cursor: "pointer"
                 }}
               >
-                v{idx + 1}
-              </button>
+                <span>v{idx + 1}</span>
+                <button
+                  type="button"
+                  aria-label={`Delete v${idx + 1}`}
+                  onClick={(e) => handleDeleteVersion(e, idx)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "inherit",
+                    opacity: isSelected ? 0.85 : 0.6,
+                    cursor: "pointer",
+                    padding: 0,
+                    fontSize: "13px",
+                    lineHeight: 1
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             );
           })}
         </div>
       )}
 
-      {/* Active Version View (Shows Selected Version Directly Without Stacked Extra Turns) */}
+      {/* Active Version View */}
       {activeVersion ? (
         <div
           ref={viewBoxRef}
+          className="eduai-print-scroll"
           style={{
             flex: 1,
             overflowY: "auto",
@@ -683,6 +780,7 @@ export default function TeacherContentChat() {
         >
           {activeVersion.prompt && (
             <div
+              className="eduai-no-print"
               style={{
                 alignSelf: "flex-end",
                 maxWidth: "75%",
@@ -732,6 +830,7 @@ export default function TeacherContentChat() {
         </div>
       ) : (
         <div
+          className="eduai-no-print"
           style={{
             flex: 1,
             display: "flex",
@@ -758,7 +857,7 @@ export default function TeacherContentChat() {
       )}
 
       {/* Bottom Composer */}
-      <div style={styles.composerBox}>
+      <div className="eduai-no-print" style={styles.composerBox}>
         <input
           style={styles.inputField}
           value={input}
