@@ -725,19 +725,17 @@ export default function TeacherContentChat() {
                 key={ver.id}
                 onClick={() => handleSelectVersion(idx)}
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  backgroundColor: isSelected ? colors.accentBg : "transparent",
-                  color: isSelected ? colors.accentText : colors.textSecondary,
-                  border: `1px solid ${
-                    isSelected ? colors.accentBg : colors.borderSubtle
-                  }`,
-                  borderRadius: spacing.radiusPill,
-                  padding: "3px 9px",
-                  fontSize: "12px",
-                  fontWeight: isSelected ? 600 : 400,
-                  cursor: "pointer"
+                   display: "inline-flex",
+                   alignItems: "center",
+                    gap: "6px",
+                    backgroundColor: isSelected ? "#3b82f6" : "transparent",
+                    color: isSelected ? "#ffffff" : colors.textSecondary,
+                    border: `1px solid ${isSelected ? "#60a5fa" : colors.borderSubtle}`,
+                    borderRadius: spacing.radiusPill,
+                    padding: "3px 9px",
+                    fontSize: "12px",
+                    fontWeight: isSelected ? 600 : 400,
+                    cursor: "pointer"
                 }}
               >
                 <span>v{idx + 1}</span>
