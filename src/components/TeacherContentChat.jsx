@@ -164,7 +164,7 @@ export default function TeacherContentChat() {
     });
   }
 
-  async function sendMessage(extraInstruction = null) {
+async function sendMessage(extraInstruction = null) {
     if (loadingTabId) return;
     const rawText = extraInstruction ?? input.trim();
     if (!rawText) return;
@@ -192,10 +192,7 @@ export default function TeacherContentChat() {
           ? {
               ...t,
               messages: nextHistory,
-              title:
-                t.documentHtml === ""
-                  ? rawText.slice(0, 32)
-                  : t.title,
+              title: t.documentHtml === "" ? rawText.slice(0, 32) : t.title,
               updatedAt: Date.now()
             }
           : t
@@ -221,60 +218,29 @@ export default function TeacherContentChat() {
 
       const data = await res.json();
       const nextHtml = data.reply || "";
-      const isNewTopic =
-        data.docAction === "new" && Boolean(targetTab.documentHtml);
 
-      if (isNewTopic && nextHtml) {
-        const spawnedTab = {
-          id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          title: extractDocumentTitle(nextHtml, rawText.slice(0, 32)),
-          messages: [
-            teacherMsg,
-            {
-              id: `${Date.now()}-ai`,
-              role: "ai",
-              text: "Created document."
-            }
-          ],
-          documentHtml: nextHtml,
-          isOpen: true,
-          updatedAt: Date.now()
-        };
-
-        setTabs((prev) =>
-          prev
-            .map((t) =>
-              t.id === targetTabId
-                ? { ...t, messages: targetTab.messages }
-                : t
-            )
-            .concat(spawnedTab)
-        );
-        setActiveTabId(spawnedTab.id);
-      } else {
-        setTabs((prev) =>
-          prev.map((t) => {
-            if (t.id !== targetTabId) return t;
-            const resolvedHtml = nextHtml || t.documentHtml;
-            return {
-              ...t,
-              documentHtml: resolvedHtml,
-              title: nextHtml
-                ? extractDocumentTitle(nextHtml, t.title)
-                : t.title,
-              messages: [
-                ...nextHistory,
-                {
-                  id: `${Date.now()}-ai`,
-                  role: "ai",
-                  text: nextHtml ? "Updated document." : "No content returned."
-                }
-              ],
-              updatedAt: Date.now()
-            };
-          })
-        );
-      }
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.id !== targetTabId) return t;
+          const resolvedHtml = nextHtml || t.documentHtml;
+          return {
+            ...t,
+            documentHtml: resolvedHtml,
+            title: nextHtml
+              ? extractDocumentTitle(nextHtml, t.title)
+              : t.title,
+            messages: [
+              ...nextHistory,
+              {
+                id: `${Date.now()}-ai`,
+                role: "ai",
+                text: nextHtml ? "Updated document." : "No content returned."
+              }
+            ],
+            updatedAt: Date.now()
+          };
+        })
+      );
     } catch {
       setTabs((prev) =>
         prev.map((t) =>

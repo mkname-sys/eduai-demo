@@ -572,33 +572,8 @@ ${Object.entries(persistentMemory.facts)
   };
 }
 
-function detectDocumentIntent(message = "", currentDocument = "") {
-  const text = String(message || "").trim().toLowerCase();
-  if (!currentDocument || !currentDocument.trim()) {
-    return "new";
-  }
-
-  const continuationPatterns = [
-    /\b(improve|refine|polish|revise|rewrite|edit|update|fix)\b/,
-    /\b(simplify|shorter|shorten|easier|simpler|expand|elaborate|continue|more detail)\b/,
-    /\b(add a|add an|include a|include an|append|attach)\b.*\b(quiz|worksheet|rubric|diagram|section|questions|examples|activity)\b/,
-    /\b(this|that|it|current document|the lesson|the quiz|the worksheet|the rubric)\b/
-  ];
-
-  const newTopicPatterns = [
-    /^(create|generate|make|build|write)\s+(a|an|the)?\s*(new\s+)?(lesson|quiz|rubric|worksheet|diagram|unit|test|study guide)\b/,
-    /\bnew (lesson|quiz|rubric|worksheet|diagram|topic|document)\b/
-  ];
-
-  if (newTopicPatterns.some((re) => re.test(text))) {
-    return "new";
-  }
-
-  if (continuationPatterns.some((re) => re.test(text))) {
-    return "update";
-  }
-
-  return "update";
+function detectDocumentIntent(currentDocument = "") {
+  return currentDocument && currentDocument.trim() ? "update" : "new";
 }
 
 // 🟩 TEACHER CONTENT ENGINE (AI Content Chat)
@@ -624,7 +599,7 @@ export async function generateTeacherDocument({
     };
   }
 
-  const docAction = detectDocumentIntent(message, currentDocument);
+  const docAction = detectDocumentIntent(currentDocument);
 
   const systemPrompt =
     docAction === "update" && currentDocument
