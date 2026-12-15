@@ -32,8 +32,9 @@ function createEmptyTab(index = 1) {
   return {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     title: `New Tab ${index}`,
-    messages: [],
-    documentHtml: "",
+    turns: [],
+    versions: [],
+    activeVersionIndex: -1,
     isOpen: true,
     updatedAt: Date.now()
   };
@@ -50,7 +51,19 @@ export default function TeacherContentChat() {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((t) => ({
+            ...t,
+            turns: Array.isArray(t.turns) ? t.turns : [],
+            versions: Array.isArray(t.versions) ? t.versions : [],
+            activeVersionIndex:
+              typeof t.activeVersionIndex === "number"
+                ? t.activeVersionIndex
+                : Array.isArray(t.versions)
+                ? t.versions.length - 1
+                : -1
+          }));
+        }
       }
     } catch {
       // ignore storage read errors
@@ -72,15 +85,22 @@ export default function TeacherContentChat() {
   });
   const [loadingTabId, setLoadingTabId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [cardHovered, setCardHovered] = useState(false);
 
-  const documentBoxRef = useRef(null);
+  const streamBoxRef = useRef(null);
   const menuContainerRef = useRef(null);
 
   const openTabs = tabs.filter((t) => t.isOpen);
   const activeTab =
     openTabs.find((t) => t.id === activeTabId) || openTabs[0] || null;
   const isLoading = Boolean(activeTab && loadingTabId === activeTab.id);
+
+  const activeVersion =
+    activeTab &&
+    activeTab.activeVersionIndex >= 0 &&
+    activeTab.versions[activeTab.activeVersionIndex]
+      ? activeTab.versions[activeTab.activeVersionIndex]
+      : null;
+  const currentDocumentHtml = activeVersion ? activeVersion.html : "";
 
   useEffect(() => {
     if (!activeTab && openTabs.length > 0) {
@@ -114,10 +134,10 @@ export default function TeacherContentChat() {
   }, [classId]);
 
   useEffect(() => {
-    if (documentBoxRef.current) {
-      documentBoxRef.current.scrollTop = documentBoxRef.current.scrollHeight;
+    if (streamBoxRef.current) {
+      streamBoxRef.current.scrollTop = streamBoxRef.current.scrollHeight;
     }
-  }, [activeTab?.documentHtml, activeTab?.messages?.length, isLoading]);
+  }, [activeTab?.turns?.length, activeTab?.activeVersionIndex, isLoading]);
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -164,7 +184,23 @@ export default function TeacherContentChat() {
     });
   }
 
-async function sendMessage(extraInstruction = null) {
+  function handleSelectVersion(versionIndex) {
+    if (!activeTab) return;
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? {
+              ...t,
+              activeVersionIndex: versionIndex,
+              title:
+                t.versions[versionIndex]?.title || t.title
+            }
+          : t
+      )
+    );
+  }
+
+  async function sendMessage(extraInstruction = null) {
     if (loadingTabId) return;
     const rawText = extraInstruction ?? input.trim();
     if (!rawText) return;
@@ -179,20 +215,32 @@ async function sendMessage(extraInstruction = null) {
     }
 
     const targetTabId = targetTab.id;
-    const teacherMsg = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      role: "teacher",
-      text: rawText
+    const turnId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const flatHistory = [];
+    targetTab.turns.forEach((turn) => {
+      flatHistory.push({ role: "teacher", text: turn.prompt });
+      if (turn.html) {
+        flatHistory.push({ role: "ai", text: turn.html });
+      }
+    });
+    flatHistory.push({ role: "teacher", text: rawText });
+
+    const pendingTurn = {
+      id: turnId,
+      prompt: rawText,
+      html: "",
+      status: "loading"
     };
-    const nextHistory = [...targetTab.messages, teacherMsg];
 
     setTabs((prev) =>
       prev.map((t) =>
         t.id === targetTabId
           ? {
               ...t,
-              messages: nextHistory,
-              title: t.documentHtml === "" ? rawText.slice(0, 32) : t.title,
+              turns: [...t.turns, pendingTurn],
+              title:
+                t.versions.length === 0 ? rawText.slice(0, 32) : t.title,
               updatedAt: Date.now()
             }
           : t
@@ -209,8 +257,8 @@ async function sendMessage(extraInstruction = null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: rawText,
-          history: nextHistory.map(({ role, text }) => ({ role, text })),
-          currentDocument: targetTab.documentHtml,
+          history: flatHistory,
+          currentDocument: currentDocumentHtml,
           classId,
           behaviorSettings: settings
         })
@@ -222,21 +270,38 @@ async function sendMessage(extraInstruction = null) {
       setTabs((prev) =>
         prev.map((t) => {
           if (t.id !== targetTabId) return t;
-          const resolvedHtml = nextHtml || t.documentHtml;
+
+          const updatedTurns = t.turns.map((turn) =>
+            turn.id === turnId
+              ? {
+                  ...turn,
+                  html: nextHtml || "<p>No content returned.</p>",
+                  status: "done"
+                }
+              : turn
+          );
+
+          if (!nextHtml) {
+            return { ...t, turns: updatedTurns, updatedAt: Date.now() };
+          }
+
+          const newTitle = extractDocumentTitle(nextHtml, t.title);
+          const nextVersions = [
+            ...t.versions,
+            {
+              id: `ver-${Date.now()}`,
+              title: newTitle,
+              prompt: rawText,
+              html: nextHtml
+            }
+          ];
+
           return {
             ...t,
-            documentHtml: resolvedHtml,
-            title: nextHtml
-              ? extractDocumentTitle(nextHtml, t.title)
-              : t.title,
-            messages: [
-              ...nextHistory,
-              {
-                id: `${Date.now()}-ai`,
-                role: "ai",
-                text: nextHtml ? "Updated document." : "No content returned."
-              }
-            ],
+            title: newTitle,
+            turns: updatedTurns,
+            versions: nextVersions,
+            activeVersionIndex: nextVersions.length - 1,
             updatedAt: Date.now()
           };
         })
@@ -247,14 +312,15 @@ async function sendMessage(extraInstruction = null) {
           t.id === targetTabId
             ? {
                 ...t,
-                messages: [
-                  ...nextHistory,
-                  {
-                    id: `${Date.now()}-err`,
-                    role: "ai",
-                    text: "Could not reach EDUAI right now."
-                  }
-                ]
+                turns: t.turns.map((turn) =>
+                  turn.id === turnId
+                    ? {
+                        ...turn,
+                        html: "<p>Could not reach EDUAI right now.</p>",
+                        status: "error"
+                      }
+                    : turn
+                )
               }
             : t
         )
@@ -269,11 +335,8 @@ async function sendMessage(extraInstruction = null) {
     window.print();
   }
 
-  const showMenuControls = menuOpen || cardHovered;
-  const teacherMessages = (activeTab?.messages || []).filter(
-    (m) => m.role === "teacher"
-  );
-  const documentHtml = activeTab?.documentHtml || "";
+  const turns = activeTab?.turns || [];
+  const versions = activeTab?.versions || [];
 
   return (
     <div style={styles.workspaceInner}>
@@ -302,6 +365,46 @@ async function sendMessage(extraInstruction = null) {
         .eduai-thinking-dot:nth-child(3) {
           animation-delay: 0.3s;
         }
+        .eduai-inline-prose {
+          color: ${colors.textPrimary};
+          font-size: 15.5px;
+          line-height: 1.68;
+          max-width: 820px;
+        }
+        .eduai-inline-prose h1,
+        .eduai-inline-prose h2 {
+          font-size: 21px;
+          font-weight: 600;
+          letter-spacing: -0.015em;
+          color: ${colors.textPrimary};
+          margin: 18px 0 10px;
+        }
+        .eduai-inline-prose h3 {
+          font-size: 16.5px;
+          font-weight: 600;
+          color: ${colors.textPrimary};
+          margin: 16px 0 6px;
+        }
+        .eduai-inline-prose p {
+          margin: 0 0 12px;
+          color: ${colors.textPrimary};
+        }
+        .eduai-inline-prose ul,
+        .eduai-inline-prose ol {
+          margin: 0 0 14px;
+          padding-left: 22px;
+        }
+        .eduai-inline-prose li {
+          margin-bottom: 6px;
+        }
+        .eduai-inline-prose blockquote {
+          margin: 14px 0;
+          padding: 12px 16px;
+          background-color: ${colors.bgElevated};
+          border-left: 3px solid ${colors.textPrimary};
+          border-radius: 0 ${spacing.radiusMd} ${spacing.radiusMd} 0;
+          color: ${colors.textPrimary};
+        }
       `}</style>
 
       {/* Top Browser-Style Tab Strip */}
@@ -309,292 +412,351 @@ async function sendMessage(extraInstruction = null) {
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "6px",
-          overflowX: "auto",
-          paddingBottom: "8px",
+          justifyContent: "space-between",
+          gap: "12px",
+          paddingBottom: "10px",
           borderBottom: `1px solid ${colors.borderSubtle}`,
           flexShrink: 0
         }}
       >
-        {openTabs.map((tab) => {
-          const isCurrent = tab.id === activeTab?.id;
-          return (
-            <div
-              key={tab.id}
-              role="tab"
-              aria-selected={isCurrent}
-              onClick={() => {
-                setActiveTabId(tab.id);
-                setMenuOpen(false);
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "7px 12px",
-                borderRadius: spacing.radiusMd,
-                backgroundColor: isCurrent ? colors.bgElevated : "transparent",
-                border: `1px solid ${
-                  isCurrent ? colors.borderStrong : colors.borderSubtle
-                }`,
-                color: isCurrent ? colors.textPrimary : colors.textSecondary,
-                fontSize: typography.bodySm,
-                fontWeight: isCurrent ? 600 : 400,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                transition: "background-color 0.15s ease, color 0.15s ease"
-              }}
-            >
-              <span>{tab.title}</span>
-              <button
-                type="button"
-                aria-label={`Close ${tab.title}`}
-                onClick={(e) => handleCloseTab(e, tab.id)}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            overflowX: "auto"
+          }}
+        >
+          {openTabs.map((tab) => {
+            const isCurrent = tab.id === activeTab?.id;
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isCurrent}
+                onClick={() => {
+                  setActiveTabId(tab.id);
+                  setMenuOpen(false);
+                }}
                 style={{
-                  background: "transparent",
-                  border: "none",
-                  color: colors.textMuted,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  padding: "6px 12px",
+                  borderRadius: spacing.radiusMd,
+                  backgroundColor: isCurrent ? colors.bgElevated : "transparent",
+                  border: `1px solid ${
+                    isCurrent ? colors.borderStrong : "transparent"
+                  }`,
+                  color: isCurrent ? colors.textPrimary : colors.textSecondary,
+                  fontSize: typography.bodySm,
+                  fontWeight: isCurrent ? 600 : 400,
                   cursor: "pointer",
-                  padding: "0 2px",
-                  fontSize: "14px",
-                  lineHeight: 1
+                  whiteSpace: "nowrap",
+                  transition: "background-color 0.15s ease, color 0.15s ease"
                 }}
               >
-                ×
-              </button>
-            </div>
-          );
-        })}
+                <span>{tab.title}</span>
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={(e) => handleCloseTab(e, tab.id)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: colors.textMuted,
+                    cursor: "pointer",
+                    padding: "0 2px",
+                    fontSize: "14px",
+                    lineHeight: 1
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
 
-        <button
-          type="button"
-          onClick={handleNewTab}
-          aria-label="New tab"
+          <button
+            type="button"
+            onClick={handleNewTab}
+            aria-label="New tab"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "28px",
+              height: "28px",
+              borderRadius: spacing.radiusMd,
+              backgroundColor: "transparent",
+              border: `1px solid ${colors.borderSubtle}`,
+              color: colors.textSecondary,
+              cursor: "pointer",
+              fontSize: "16px",
+              flexShrink: 0
+            }}
+          >
+            +
+          </button>
+        </div>
+
+        {/* Selective Action Menu (only appears when content exists) */}
+        {currentDocumentHtml && (
+          <div ref={menuContainerRef} style={{ position: "relative", flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label="Document actions"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              style={{
+                width: "30px",
+                height: "30px",
+                borderRadius: spacing.radiusSm,
+                border: `1px solid ${
+                  menuOpen ? colors.borderStrong : colors.borderSubtle
+                }`,
+                backgroundColor: menuOpen ? colors.bgHover : colors.bgElevated,
+                color: colors.textPrimary,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer"
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="5" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="12" cy="19" r="2" />
+              </svg>
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                style={{
+                  position: "absolute",
+                  top: "36px",
+                  right: 0,
+                  minWidth: "168px",
+                  backgroundColor: colors.bgSidebar,
+                  border: `1px solid ${colors.borderStrong}`,
+                  borderRadius: spacing.radiusMd,
+                  padding: "6px",
+                  boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "2px",
+                  zIndex: 20
+                }}
+              >
+                {DOCUMENT_ACTIONS.map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => sendMessage(action.prompt)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      backgroundColor: "transparent",
+                      border: "none",
+                      borderRadius: spacing.radiusSm,
+                      padding: "8px 10px",
+                      color: colors.textPrimary,
+                      fontSize: typography.bodySm,
+                      fontFamily: typography.fontSans,
+                      cursor: "pointer"
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = colors.bgHover;
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = "transparent";
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+
+                <div
+                  style={{
+                    height: "1px",
+                    backgroundColor: colors.borderSubtle,
+                    margin: "4px 6px"
+                  }}
+                />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPdf}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    backgroundColor: "transparent",
+                    border: "none",
+                    borderRadius: spacing.radiusSm,
+                    padding: "8px 10px",
+                    color: colors.textPrimary,
+                    fontSize: typography.bodySm,
+                    fontFamily: typography.fontSans,
+                    cursor: "pointer"
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = colors.bgHover;
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = "transparent";
+                  }}
+                >
+                  Export PDF
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Version Strip (only shows when a tab has multiple revisions) */}
+      {versions.length > 1 && (
+        <div
           style={{
-            display: "inline-flex",
+            display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            width: "30px",
-            height: "30px",
-            borderRadius: spacing.radiusMd,
-            backgroundColor: "transparent",
-            border: `1px solid ${colors.borderSubtle}`,
-            color: colors.textSecondary,
-            cursor: "pointer",
-            fontSize: "16px",
+            gap: "6px",
+            flexWrap: "wrap",
+            paddingTop: "4px",
             flexShrink: 0
           }}
         >
-          +
-        </button>
-      </div>
-
-      {documentHtml || teacherMessages.length > 0 || isLoading ? (
-        <div
-          ref={documentBoxRef}
-          onMouseEnter={() => setCardHovered(true)}
-          onMouseLeave={() => setCardHovered(false)}
-          style={{
-            ...styles.canvasBox,
-            position: "relative",
-            paddingTop: "20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "16px"
-          }}
-        >
-          {teacherMessages.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-                paddingBottom: documentHtml ? "12px" : "4px",
-                borderBottom: documentHtml
-                  ? `1px solid ${colors.borderSubtle}`
-                  : "none"
-              }}
-            >
-              {teacherMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  style={{
-                    alignSelf: "flex-end",
-                    maxWidth: "82%",
-                    backgroundColor: colors.bgElevated,
-                    border: `1px solid ${colors.borderSubtle}`,
-                    color: colors.textPrimary,
-                    borderRadius: spacing.radiusMd,
-                    padding: "8px 12px",
-                    fontSize: typography.bodySm,
-                    lineHeight: 1.45
-                  }}
-                >
-                  {msg.text}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {documentHtml && (
-            <div style={{ position: "relative" }}>
-              <div
-                ref={menuContainerRef}
+          {versions.map((ver, idx) => {
+            const isSelected = idx === activeTab.activeVersionIndex;
+            return (
+              <button
+                key={ver.id}
+                type="button"
+                onClick={() => handleSelectVersion(idx)}
                 style={{
-                  position: "absolute",
-                  top: "0px",
-                  right: "0px",
-                  zIndex: 15
+                  backgroundColor: isSelected ? colors.accentBg : "transparent",
+                  color: isSelected ? colors.accentText : colors.textSecondary,
+                  border: `1px solid ${
+                    isSelected ? colors.accentBg : colors.borderSubtle
+                  }`,
+                  borderRadius: spacing.radiusPill,
+                  padding: "3px 10px",
+                  fontSize: "12px",
+                  fontWeight: isSelected ? 600 : 400,
+                  cursor: "pointer"
                 }}
               >
-                <button
-                  type="button"
-                  aria-label="Document actions"
-                  aria-expanded={menuOpen}
-                  onClick={() => setMenuOpen((prev) => !prev)}
+                v{idx + 1}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Open Inline Stream (No Outer Container Box) */}
+      {turns.length > 0 ? (
+        <div
+          ref={streamBoxRef}
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            padding: "8px 4px 28px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "28px"
+          }}
+        >
+          {turns.map((turn, index) => {
+            const isLatestTurn = index === turns.length - 1;
+            const renderedHtml =
+              isLatestTurn &&
+              activeVersion &&
+              activeTab.activeVersionIndex !== versions.length - 1
+                ? activeVersion.html
+                : turn.html;
+
+            return (
+              <div
+                key={turn.id}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  paddingBottom: index < turns.length - 1 ? "22px" : "0",
+                  borderBottom:
+                    index < turns.length - 1
+                      ? `1px solid ${colors.borderSubtle}`
+                      : "none"
+                }}
+              >
+                {/* Teacher Prompt (Inline, No Heavy Bubble) */}
+                <div
                   style={{
-                    width: "30px",
-                    height: "30px",
-                    borderRadius: spacing.radiusSm,
-                    border: `1px solid ${
-                      showMenuControls ? colors.borderStrong : "transparent"
-                    }`,
-                    backgroundColor: showMenuControls
-                      ? colors.bgHover
-                      : "transparent",
-                    color: colors.textPrimary,
-                    display: "inline-flex",
+                    fontSize: "14px",
+                    fontWeight: 500,
+                    color: colors.textSecondary,
+                    display: "flex",
                     alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    opacity: showMenuControls ? 1 : 0.65,
-                    transition: "opacity 0.15s ease, background-color 0.15s ease"
+                    gap: "8px"
                   }}
                 >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="5" r="2" />
-                    <circle cx="12" cy="12" r="2" />
-                    <circle cx="12" cy="19" r="2" />
-                  </svg>
-                </button>
-
-                {menuOpen && (
-                  <div
-                    role="menu"
+                  <span
                     style={{
-                      position: "absolute",
-                      top: "36px",
-                      right: 0,
-                      minWidth: "168px",
-                      backgroundColor: colors.bgSidebar,
-                      border: `1px solid ${colors.borderStrong}`,
-                      borderRadius: spacing.radiusMd,
-                      padding: "6px",
-                      boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "2px"
+                      width: "6px",
+                      height: "6px",
+                      borderRadius: "9999px",
+                      backgroundColor: colors.textPrimary,
+                      flexShrink: 0
+                    }}
+                  />
+                  <span>{turn.prompt}</span>
+                </div>
+
+                {/* Inline AI Output Sitting Directly on Page Background */}
+                {turn.status === "loading" ? (
+                  <div
+                    aria-live="polite"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      color: colors.textSecondary,
+                      fontSize: typography.bodySm,
+                      paddingLeft: "14px"
                     }}
                   >
-                    {DOCUMENT_ACTIONS.map((action) => (
-                      <button
-                        key={action.label}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => sendMessage(action.prompt)}
-                        style={{
-                          width: "100%",
-                          textAlign: "left",
-                          backgroundColor: "transparent",
-                          border: "none",
-                          borderRadius: spacing.radiusSm,
-                          padding: "8px 10px",
-                          color: colors.textPrimary,
-                          fontSize: typography.bodySm,
-                          fontFamily: typography.fontSans,
-                          cursor: "pointer"
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = colors.bgHover;
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = "transparent";
-                        }}
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-
-                    <div
+                    <span>Thinking</span>
+                    <span
                       style={{
-                        height: "1px",
-                        backgroundColor: colors.borderSubtle,
-                        margin: "4px 6px"
-                      }}
-                    />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleExportPdf}
-                      style={{
-                        width: "100%",
-                        textAlign: "left",
-                        backgroundColor: "transparent",
-                        border: "none",
-                        borderRadius: spacing.radiusSm,
-                        padding: "8px 10px",
-                        color: colors.textPrimary,
-                        fontSize: typography.bodySm,
-                        fontFamily: typography.fontSans,
-                        cursor: "pointer"
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = colors.bgHover;
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = "transparent";
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px"
                       }}
                     >
-                      Export PDF
-                    </button>
+                      <span className="eduai-thinking-dot" />
+                      <span className="eduai-thinking-dot" />
+                      <span className="eduai-thinking-dot" />
+                    </span>
                   </div>
+                ) : (
+                  <div
+                    className="eduai-inline-prose"
+                    style={{ paddingLeft: "14px" }}
+                    dangerouslySetInnerHTML={{ __html: renderedHtml }}
+                  />
                 )}
               </div>
-
-              <div
-                style={{ paddingRight: "38px" }}
-                dangerouslySetInnerHTML={{ __html: documentHtml }}
-              />
-            </div>
-          )}
-
-          {isLoading && (
-            <div
-              aria-live="polite"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                color: colors.textSecondary,
-                fontSize: typography.bodySm,
-                padding: "4px 2px"
-              }}
-            >
-              <span>Thinking</span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                <span className="eduai-thinking-dot" />
-                <span className="eduai-thinking-dot" />
-                <span className="eduai-thinking-dot" />
-              </span>
-            </div>
-          )}
+            );
+          })}
         </div>
       ) : (
         <div
@@ -623,6 +785,7 @@ async function sendMessage(extraInstruction = null) {
         </div>
       )}
 
+      {/* Bottom Composer */}
       <div style={styles.composerBox}>
         <input
           style={styles.inputField}
