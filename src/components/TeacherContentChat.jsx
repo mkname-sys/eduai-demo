@@ -32,7 +32,6 @@ function createEmptyTab(index = 1) {
   return {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     title: `New Tab ${index}`,
-    turns: [],
     versions: [],
     activeVersionIndex: -1,
     isOpen: true,
@@ -52,17 +51,34 @@ export default function TeacherContentChat() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((t) => ({
-            ...t,
-            turns: Array.isArray(t.turns) ? t.turns : [],
-            versions: Array.isArray(t.versions) ? t.versions : [],
-            activeVersionIndex:
-              typeof t.activeVersionIndex === "number"
-                ? t.activeVersionIndex
-                : Array.isArray(t.versions)
-                ? t.versions.length - 1
-                : -1
-          }));
+          return parsed.map((t) => {
+            const migratedVersions = Array.isArray(t.versions)
+              ? t.versions
+              : Array.isArray(t.turns)
+              ? t.turns
+                  .filter((turn) => turn.html)
+                  .map((turn, idx) => ({
+                    id: turn.id || `ver-${idx}`,
+                    title: extractDocumentTitle(turn.html, t.title || `v${idx + 1}`),
+                    prompt: turn.prompt || "",
+                    html: turn.html,
+                    status: turn.status || "done"
+                  }))
+              : [];
+
+            return {
+              id: t.id || `tab-${Date.now()}`,
+              title: t.title || "Untitled Draft",
+              versions: migratedVersions,
+              activeVersionIndex:
+                typeof t.activeVersionIndex === "number" &&
+                t.activeVersionIndex >= 0
+                  ? t.activeVersionIndex
+                  : migratedVersions.length - 1,
+              isOpen: t.isOpen !== false,
+              updatedAt: t.updatedAt || Date.now()
+            };
+          });
         }
       }
     } catch {
@@ -70,6 +86,7 @@ export default function TeacherContentChat() {
     }
     return [createEmptyTab(1)];
   });
+
   const [activeTabId, setActiveTabId] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
@@ -86,7 +103,7 @@ export default function TeacherContentChat() {
   const [loadingTabId, setLoadingTabId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const streamBoxRef = useRef(null);
+  const viewBoxRef = useRef(null);
   const menuContainerRef = useRef(null);
 
   const openTabs = tabs.filter((t) => t.isOpen);
@@ -94,13 +111,13 @@ export default function TeacherContentChat() {
     openTabs.find((t) => t.id === activeTabId) || openTabs[0] || null;
   const isLoading = Boolean(activeTab && loadingTabId === activeTab.id);
 
+  const versions = activeTab?.versions || [];
   const activeVersion =
     activeTab &&
     activeTab.activeVersionIndex >= 0 &&
-    activeTab.versions[activeTab.activeVersionIndex]
-      ? activeTab.versions[activeTab.activeVersionIndex]
+    versions[activeTab.activeVersionIndex]
+      ? versions[activeTab.activeVersionIndex]
       : null;
-  const currentDocumentHtml = activeVersion ? activeVersion.html : "";
 
   useEffect(() => {
     if (!activeTab && openTabs.length > 0) {
@@ -134,10 +151,10 @@ export default function TeacherContentChat() {
   }, [classId]);
 
   useEffect(() => {
-    if (streamBoxRef.current) {
-      streamBoxRef.current.scrollTop = streamBoxRef.current.scrollHeight;
+    if (viewBoxRef.current) {
+      viewBoxRef.current.scrollTop = 0;
     }
-  }, [activeTab?.turns?.length, activeTab?.activeVersionIndex, isLoading]);
+  }, [activeTab?.id, activeTab?.activeVersionIndex]);
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -192,12 +209,14 @@ export default function TeacherContentChat() {
           ? {
               ...t,
               activeVersionIndex: versionIndex,
-              title:
-                t.versions[versionIndex]?.title || t.title
+              title: t.versions[versionIndex]?.title || t.title
             }
           : t
       )
     );
+    if (viewBoxRef.current) {
+      viewBoxRef.current.scrollTop = 0;
+    }
   }
 
   async function sendMessage(extraInstruction = null) {
@@ -215,37 +234,38 @@ export default function TeacherContentChat() {
     }
 
     const targetTabId = targetTab.id;
-    const turnId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const versionId = `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const baseHtml = activeVersion?.html || "";
 
-    const flatHistory = [];
-    targetTab.turns.forEach((turn) => {
-      flatHistory.push({ role: "teacher", text: turn.prompt });
-      if (turn.html) {
-        flatHistory.push({ role: "ai", text: turn.html });
-      }
+    const historyPayload = [];
+    targetTab.versions.forEach((v) => {
+      if (v.prompt) historyPayload.push({ role: "teacher", text: v.prompt });
+      if (v.html) historyPayload.push({ role: "ai", text: v.html });
     });
-    flatHistory.push({ role: "teacher", text: rawText });
+    historyPayload.push({ role: "teacher", text: rawText });
 
-    const pendingTurn = {
-      id: turnId,
+    const pendingVersion = {
+      id: versionId,
+      title: targetTab.versions.length === 0 ? rawText.slice(0, 32) : targetTab.title,
       prompt: rawText,
-      html: "",
+      html: baseHtml,
       status: "loading"
     };
 
     setTabs((prev) =>
-      prev.map((t) =>
-        t.id === targetTabId
-          ? {
-              ...t,
-              turns: [...t.turns, pendingTurn],
-              title:
-                t.versions.length === 0 ? rawText.slice(0, 32) : t.title,
-              updatedAt: Date.now()
-            }
-          : t
-      )
+      prev.map((t) => {
+        if (t.id !== targetTabId) return t;
+        const nextVersions = [...t.versions, pendingVersion];
+        return {
+          ...t,
+          title: nextVersions.length === 1 ? rawText.slice(0, 32) : t.title,
+          versions: nextVersions,
+          activeVersionIndex: nextVersions.length - 1,
+          updatedAt: Date.now()
+        };
+      })
     );
+
     setLoadingTabId(targetTabId);
     if (!extraInstruction) {
       setInput("");
@@ -257,8 +277,8 @@ export default function TeacherContentChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: rawText,
-          history: flatHistory,
-          currentDocument: currentDocumentHtml,
+          history: historyPayload,
+          currentDocument: baseHtml,
           classId,
           behaviorSettings: settings
         })
@@ -270,60 +290,49 @@ export default function TeacherContentChat() {
       setTabs((prev) =>
         prev.map((t) => {
           if (t.id !== targetTabId) return t;
+          const resolvedHtml = nextHtml || baseHtml || "<p>No content returned.</p>";
+          const newTitle = nextHtml
+            ? extractDocumentTitle(nextHtml, t.title)
+            : t.title;
 
-          const updatedTurns = t.turns.map((turn) =>
-            turn.id === turnId
+          const updatedVersions = t.versions.map((v) =>
+            v.id === versionId
               ? {
-                  ...turn,
-                  html: nextHtml || "<p>No content returned.</p>",
+                  ...v,
+                  title: newTitle,
+                  html: resolvedHtml,
                   status: "done"
                 }
-              : turn
+              : v
           );
-
-          if (!nextHtml) {
-            return { ...t, turns: updatedTurns, updatedAt: Date.now() };
-          }
-
-          const newTitle = extractDocumentTitle(nextHtml, t.title);
-          const nextVersions = [
-            ...t.versions,
-            {
-              id: `ver-${Date.now()}`,
-              title: newTitle,
-              prompt: rawText,
-              html: nextHtml
-            }
-          ];
 
           return {
             ...t,
             title: newTitle,
-            turns: updatedTurns,
-            versions: nextVersions,
-            activeVersionIndex: nextVersions.length - 1,
+            versions: updatedVersions,
+            activeVersionIndex: updatedVersions.length - 1,
             updatedAt: Date.now()
           };
         })
       );
     } catch {
       setTabs((prev) =>
-        prev.map((t) =>
-          t.id === targetTabId
-            ? {
-                ...t,
-                turns: t.turns.map((turn) =>
-                  turn.id === turnId
-                    ? {
-                        ...turn,
-                        html: "<p>Could not reach EDUAI right now.</p>",
-                        status: "error"
-                      }
-                    : turn
-                )
-              }
-            : t
-        )
+        prev.map((t) => {
+          if (t.id !== targetTabId) return t;
+          const updatedVersions = t.versions.map((v) =>
+            v.id === versionId
+              ? {
+                  ...v,
+                  html: baseHtml || "<p>Could not reach EDUAI right now.</p>",
+                  status: "error"
+                }
+              : v
+          );
+          return {
+            ...t,
+            versions: updatedVersions
+          };
+        })
       );
     } finally {
       setLoadingTabId(null);
@@ -334,9 +343,6 @@ export default function TeacherContentChat() {
     setMenuOpen(false);
     window.print();
   }
-
-  const turns = activeTab?.turns || [];
-  const versions = activeTab?.versions || [];
 
   return (
     <div style={styles.workspaceInner}>
@@ -377,7 +383,7 @@ export default function TeacherContentChat() {
           font-weight: 600;
           letter-spacing: -0.015em;
           color: ${colors.textPrimary};
-          margin: 18px 0 10px;
+          margin: 14px 0 10px;
         }
         .eduai-inline-prose h3 {
           font-size: 16.5px;
@@ -500,8 +506,8 @@ export default function TeacherContentChat() {
           </button>
         </div>
 
-        {/* Selective Action Menu (only appears when content exists) */}
-        {currentDocumentHtml && (
+        {/* Selective Action Menu */}
+        {activeVersion?.html && (
           <div ref={menuContainerRef} style={{ position: "relative", flexShrink: 0 }}>
             <button
               type="button"
@@ -623,8 +629,8 @@ export default function TeacherContentChat() {
         )}
       </div>
 
-      {/* Version Strip (only shows when a tab has multiple revisions) */}
-      {versions.length > 1 && (
+      {/* Version Strip (v1, v2, v3...) */}
+      {versions.length > 0 && (
         <div
           style={{
             display: "flex",
@@ -662,101 +668,67 @@ export default function TeacherContentChat() {
         </div>
       )}
 
-      {/* Open Inline Stream (No Outer Container Box) */}
-      {turns.length > 0 ? (
+      {/* Active Version View (Shows Selected Version Directly Without Stacked Extra Turns) */}
+      {activeVersion ? (
         <div
-          ref={streamBoxRef}
+          ref={viewBoxRef}
           style={{
             flex: 1,
             overflowY: "auto",
             padding: "8px 4px 28px",
             display: "flex",
             flexDirection: "column",
-            gap: "28px"
+            gap: "18px"
           }}
         >
-          {turns.map((turn, index) => {
-            const isLatestTurn = index === turns.length - 1;
-            const renderedHtml =
-              isLatestTurn &&
-              activeVersion &&
-              activeTab.activeVersionIndex !== versions.length - 1
-                ? activeVersion.html
-                : turn.html;
+          {activeVersion.prompt && (
+            <div
+              style={{
+                alignSelf: "flex-end",
+                maxWidth: "75%",
+                fontSize: "14px",
+                color: colors.textPrimary,
+                backgroundColor: colors.bgElevated,
+                border: `1px solid ${colors.borderSubtle}`,
+                borderRadius: spacing.radiusMd,
+                padding: "8px 13px",
+                lineHeight: 1.45
+              }}
+            >
+              {activeVersion.prompt}
+            </div>
+          )}
 
-            return (
-              <div
-                key={turn.id}
+          {activeVersion.status === "loading" ? (
+            <div
+              aria-live="polite"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                color: colors.textSecondary,
+                fontSize: typography.bodySm
+              }}
+            >
+              <span>Thinking</span>
+              <span
                 style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                  paddingBottom: index < turns.length - 1 ? "22px" : "0",
-                  borderBottom:
-                    index < turns.length - 1
-                      ? `1px solid ${colors.borderSubtle}`
-                      : "none"
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px"
                 }}
               >
-                {/* Teacher Prompt (Inline, No Heavy Bubble) */}
-                <div
-                  style={{
-                    fontSize: "14px",
-                    fontWeight: 500,
-                    color: colors.textSecondary,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px"
-                  }}
-                >
-                  <span
-                    style={{
-                      width: "6px",
-                      height: "6px",
-                      borderRadius: "9999px",
-                      backgroundColor: colors.textPrimary,
-                      flexShrink: 0
-                    }}
-                  />
-                  <span>{turn.prompt}</span>
-                </div>
-
-                {/* Inline AI Output Sitting Directly on Page Background */}
-                {turn.status === "loading" ? (
-                  <div
-                    aria-live="polite"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      color: colors.textSecondary,
-                      fontSize: typography.bodySm,
-                      paddingLeft: "14px"
-                    }}
-                  >
-                    <span>Thinking</span>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px"
-                      }}
-                    >
-                      <span className="eduai-thinking-dot" />
-                      <span className="eduai-thinking-dot" />
-                      <span className="eduai-thinking-dot" />
-                    </span>
-                  </div>
-                ) : (
-                  <div
-                    className="eduai-inline-prose"
-                    style={{ paddingLeft: "14px" }}
-                    dangerouslySetInnerHTML={{ __html: renderedHtml }}
-                  />
-                )}
-              </div>
-            );
-          })}
+                <span className="eduai-thinking-dot" />
+                <span className="eduai-thinking-dot" />
+                <span className="eduai-thinking-dot" />
+              </span>
+            </div>
+          ) : (
+            <div
+              className="eduai-inline-prose"
+              dangerouslySetInnerHTML={{ __html: activeVersion.html }}
+            />
+          )}
         </div>
       ) : (
         <div
