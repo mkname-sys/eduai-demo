@@ -456,14 +456,32 @@ export default function TeacherContentChat() {
         }
 
         @media print {
+          @page {
+            margin: 0.6in;
+          }
+
+          html,
+          body,
+          #root {
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            background: #ffffff !important;
+          }
+
+          aside,
+          nav,
           .eduai-no-print {
             display: none !important;
           }
-          .eduai-print-scroll {
+
+          div {
             overflow: visible !important;
             height: auto !important;
-            padding: 0 !important;
+            max-height: none !important;
+            box-shadow: none !important;
           }
+
           .eduai-inline-prose,
           .eduai-inline-prose h1,
           .eduai-inline-prose h2,
@@ -475,9 +493,11 @@ export default function TeacherContentChat() {
             background: transparent !important;
             max-width: 100% !important;
           }
+
           .eduai-inline-prose blockquote {
             border-left-color: #111111 !important;
           }
+
           .eduai-inline-prose h2,
           .eduai-inline-prose h3,
           .eduai-inline-prose p,
@@ -705,7 +725,7 @@ export default function TeacherContentChat() {
         )}
       </div>
 
-      {/* Version Strip (v1, v2, v3... with Delete) */}
+      {/* Version Strip (v1, v2, v3... with Highlight and Delete) */}
       {versions.length > 0 && (
         <div
           className="eduai-no-print"
@@ -725,17 +745,19 @@ export default function TeacherContentChat() {
                 key={ver.id}
                 onClick={() => handleSelectVersion(idx)}
                 style={{
-                   display: "inline-flex",
-                   alignItems: "center",
-                    gap: "6px",
-                    backgroundColor: isSelected ? "#3b82f6" : "transparent",
-                    color: isSelected ? "#ffffff" : colors.textSecondary,
-                    border: `1px solid ${isSelected ? "#60a5fa" : colors.borderSubtle}`,
-                    borderRadius: spacing.radiusPill,
-                    padding: "3px 9px",
-                    fontSize: "12px",
-                    fontWeight: isSelected ? 600 : 400,
-                    cursor: "pointer"
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  backgroundColor: isSelected ? "#3b82f6" : "transparent",
+                  color: isSelected ? "#ffffff" : colors.textSecondary,
+                  border: `1px solid ${
+                    isSelected ? "#60a5fa" : colors.borderSubtle
+                  }`,
+                  borderRadius: spacing.radiusPill,
+                  padding: "3px 9px",
+                  fontSize: "12px",
+                  fontWeight: isSelected ? 600 : 400,
+                  cursor: "pointer"
                 }}
               >
                 <span>v{idx + 1}</span>
@@ -747,7 +769,7 @@ export default function TeacherContentChat() {
                     background: "transparent",
                     border: "none",
                     color: "inherit",
-                    opacity: isSelected ? 0.85 : 0.6,
+                    opacity: isSelected ? 0.9 : 0.65,
                     cursor: "pointer",
                     padding: 0,
                     fontSize: "13px",
