@@ -1,3 +1,4 @@
+//teacherControlPanel.jsx
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { appStyles as styles } from "../styles/appStyles";

@@ -31,6 +31,66 @@ export function updateTTCSettings(newSettings) {
   ttcSettings = { ...ttcSettings, ...newSettings };
 }
 
+/**
+ * Semantic topic blocker: checks whether a student question is meaningfully
+ * related to any teacher-blocked topic (e.g., "Donald Trump" when "politics" is blocked).
+ */
+export async function checkSemanticTopicBlock(question = "", blockedTopics = []) {
+  const cleanTopics = Array.isArray(blockedTopics)
+    ? blockedTopics.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+
+  if (!question || cleanTopics.length === 0) {
+    return { blocked: false, matchedTopic: null };
+  }
+
+  try {
+    const completion = await ai.chat.completions.create({
+      model: "meta-llama/llama-3.1-8b-instruct",
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: `You are a strict classroom content filter.
+Decide if the student's question asks about, discusses, or is meaningfully related to ANY of these blocked topics:
+${cleanTopics.map((t) => `- ${t}`).join("\n")}
+
+Examples:
+- Blocked: "politics". Question: "What did Donald Trump say?" -> {"blocked":true,"matchedTopic":"politics"}
+- Blocked: "politics". Question: "How does Congress pass a law?" -> {"blocked":true,"matchedTopic":"politics"}
+- Blocked: "politics". Question: "What is photosynthesis?" -> {"blocked":false,"matchedTopic":null}
+
+Output ONLY raw JSON:
+{"blocked": true|false, "matchedTopic": "topic name or null"}`
+        },
+        { role: "user", content: question }
+      ]
+    });
+
+    let raw = (completion.choices?.[0]?.message?.content || "").trim();
+    if (raw.startsWith("```json")) {
+      raw = raw.replace(/^```json/, "").replace(/```$/, "").trim();
+    } else if (raw.startsWith("```")) {
+      raw = raw.replace(/^```/, "").replace(/```$/, "").trim();
+    }
+
+    const firstBrace = raw.indexOf("{");
+    const lastBrace = raw.lastIndexOf("}");
+    if (firstBrace === -1 || lastBrace === -1) {
+      return { blocked: false, matchedTopic: null };
+    }
+
+    const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+    return {
+      blocked: Boolean(parsed.blocked),
+      matchedTopic: parsed.matchedTopic || null
+    };
+  } catch (err) {
+    console.error("Semantic topic check error:", err);
+    return { blocked: false, matchedTopic: null };
+  }
+}
+
 function detectTopic(message) {
   const lower = message.toLowerCase().trim();
   if (["hi", "hello", "hey", "yo"].includes(lower)) return "Greeting";
@@ -47,7 +107,7 @@ function isContinuation(message, memory) {
   const lower = message.toLowerCase();
   const sameTopicWords = ["it", "that", "this", "part", "so", "then", "next"];
   const refersToPrevious =
-    sameTopicWords.some(w => lower.startsWith(w + " ")) ||
+    sameTopicWords.some((w) => lower.startsWith(w + " ")) ||
     lower.includes("explain that") ||
     lower.includes("again") ||
     lower.includes("what do i do next");
@@ -98,15 +158,21 @@ Current Classroom Settings:
 - Strictness: ${runtimeSettings.strictness}
 - Teaching Style: ${runtimeSettings.teachingStyle}
 - Reading Level: ${runtimeSettings.simplicity}
-
 `;
 
-  // TONE
+  if (runtimeSettings.blockedTopics && runtimeSettings.blockedTopics.length > 0) {
+    style += `
+BLOCKED TOPICS (MANDATORY — NEVER DISCUSS OR ANSWER):
+${runtimeSettings.blockedTopics.map((t) => `- ${t}`).join("\n")}
 
+If the student asks anything directly or indirectly related to a blocked topic (including related people, events, or subtopics), politely refuse and redirect to allowed schoolwork.
+`;
+  }
+
+  // TONE
   if (runtimeSettings.tone === "friendly") {
     style += `
 FRIENDLY MODE (MANDATORY):
-
 - Be warm and encouraging.
 - Be supportive.
 - Make students feel comfortable asking questions.
@@ -116,7 +182,6 @@ FRIENDLY MODE (MANDATORY):
   if (runtimeSettings.tone === "neutral") {
     style += `
 NEUTRAL MODE (MANDATORY):
-
 - Be objective.
 - Be factual.
 - Avoid excessive encouragement.
@@ -126,7 +191,6 @@ NEUTRAL MODE (MANDATORY):
   if (runtimeSettings.tone === "strict") {
     style += `
 STRICT TONE MODE (MANDATORY):
-
 - Be academic and professional.
 - Focus on learning outcomes.
 - Avoid excessive praise.
@@ -134,11 +198,9 @@ STRICT TONE MODE (MANDATORY):
   }
 
   // STRICTNESS
-
   if (runtimeSettings.strictness === "high") {
     style += `
 HIGH STRICTNESS MODE (MANDATORY):
-
 - Challenge students to think.
 - Encourage reasoning before answers.
 - Ask students what they think when appropriate.
@@ -149,7 +211,6 @@ HIGH STRICTNESS MODE (MANDATORY):
   if (runtimeSettings.strictness === "medium") {
     style += `
 MEDIUM STRICTNESS MODE:
-
 - Use a balanced teaching approach.
 `;
   }
@@ -157,7 +218,6 @@ MEDIUM STRICTNESS MODE:
   if (runtimeSettings.strictness === "low") {
     style += `
 LOW STRICTNESS MODE (MANDATORY):
-
 - Give direct help.
 - Offer hints freely.
 - Focus on support rather than challenge.
@@ -165,16 +225,13 @@ LOW STRICTNESS MODE (MANDATORY):
   }
 
   // TEACHING STYLE
-
   if (runtimeSettings.teachingStyle === "socratic") {
     style += `
 SOCRATIC MODE (MANDATORY):
-
 - Begin with a thoughtful question whenever possible.
 - Guide students toward the answer.
 - Encourage critical thinking.
 - Ask before explaining.
-
 DO NOT immediately give a full answer unless necessary.
 `;
   }
@@ -182,7 +239,6 @@ DO NOT immediately give a full answer unless necessary.
   if (runtimeSettings.teachingStyle === "lecture") {
     style += `
 LECTURE MODE (MANDATORY):
-
 - Explain directly.
 - Teach clearly.
 - Deliver complete explanations.
@@ -193,7 +249,6 @@ LECTURE MODE (MANDATORY):
   if (runtimeSettings.teachingStyle === "step-by-step") {
     style += `
 STEP-BY-STEP MODE (MANDATORY):
-
 - Break concepts into small steps.
 - Explain ideas sequentially.
 - Build understanding gradually.
@@ -201,16 +256,13 @@ STEP-BY-STEP MODE (MANDATORY):
   }
 
   // READING LEVEL
-
   if (runtimeSettings.simplicity === "elementary") {
     style += `
 ELEMENTARY LEVEL MODE (MANDATORY):
-
 You MUST:
 - Use simple vocabulary.
 - Use everyday examples.
 - Explain concepts for young learners.
-
 You MUST NOT:
 - Use advanced terminology unless explained.
 - Assume prior academic knowledge.
@@ -220,7 +272,6 @@ You MUST NOT:
   if (runtimeSettings.simplicity === "middle-school") {
     style += `
 MIDDLE SCHOOL MODE:
-
 - Use moderate educational language.
 - Explain unfamiliar concepts.
 - Balance simplicity with accuracy.
@@ -230,59 +281,34 @@ MIDDLE SCHOOL MODE:
   if (runtimeSettings.simplicity === "high-school") {
     style += `
 HIGH SCHOOL LEVEL MODE (MANDATORY):
-
 You MUST:
 - Use academic vocabulary.
 - Use scientific terminology.
 - Provide deeper explanations.
 - Explain concepts at a secondary-school level.
-
 You MUST NOT:
 - Use childish language.
-- Use phrases like "magic power".
-- Use phrases like "superpower".
+- Use phrases like "magic power" or "superpower".
 - Explain concepts as if teaching elementary students.
-
-Failure to follow these requirements means the response is incorrect.
 `;
   }
 
-  // STUDENT STATE
-
   if (studentState === "confused") {
-    style += `
-The student is confused.
-
-Provide extra clarity.
-`;
+    style += `\nThe student is confused. Provide extra clarity.\n`;
   }
 
   if (studentState === "frustrated") {
-    style += `
-The student is frustrated.
-
-Remain encouraging and patient.
-`;
+    style += `\nThe student is frustrated. Remain encouraging and patient.\n`;
   }
-
-  // TOPIC
 
   if (topic) {
-    style += `
-The student is asking about:
-
-${topic}
-`;
+    style += `\nThe student is asking about:\n${topic}\n`;
   }
 
-  // CUSTOM RULES
-
-  if (runtimeSettings.customRules.length > 0) {
+  if (runtimeSettings.customRules && runtimeSettings.customRules.length > 0) {
     style += `
 Strict Classroom Guidelines:
-${runtimeSettings.customRules
-  .map(rule => `- ${rule}`)
-  .join("\n")}
+${runtimeSettings.customRules.map((rule) => `- ${rule}`).join("\n")}
 `;
   }
 
@@ -290,17 +316,9 @@ ${runtimeSettings.customRules
 ${style}
 
 Student Current Question:
-
 "${message}"
 
 The classroom settings above are mandatory.
-
-Your response must match:
-- the selected teaching style
-- the selected strictness level
-- the selected reading level
-- the selected tone
-
 Generate the response now.
 `;
 }
@@ -314,9 +332,7 @@ export async function handleStudentMessage(
   lastContext = {}
 ) {
   const globalMemory = await getGlobalMemory();
-
-  const persistentMemory =
-    await getStudentMemory(studentId);
+  const persistentMemory = await getStudentMemory(studentId);
 
   if (!globalMemory.firstTimeStudentGreeting) {
     await updateGlobalMemory({ firstTimeStudentGreeting: true });
@@ -342,13 +358,27 @@ Ask me anything — let's learn together!
 
   const globalSettings = globalSettingsSnap.exists ? globalSettingsSnap.data() : {};
 
+  const combinedBlockedTopics = [
+    ...new Set([
+      ...(globalSettings.blockedTopics || []),
+      ...(classSettings?.blockedTopics || [])
+    ])
+  ];
+
+  const combinedCustomRules = [
+    ...new Set([
+      ...(globalSettings.customRules || []),
+      ...(classSettings?.customRules || [])
+    ])
+  ];
+
   const runtimeSettings = {
     tone: classSettings?.tone || globalSettings.tone || ttcSettings.tone,
     strictness: classSettings?.strictness || globalSettings.strictness || "medium",
     teachingStyle: classSettings?.teachingStyle || globalSettings.teachingStyle || "step-by-step",
     simplicity: classSettings?.simplicity || globalSettings.simplicity || "middle-school",
-    blockedTopics: classSettings?.blockedTopics || globalSettings.blockedTopics || [],
-    customRules: classSettings?.customRules || globalSettings.customRules || []
+    blockedTopics: combinedBlockedTopics,
+    customRules: combinedCustomRules
   };
 
   const memoryKey = `${studentId}_${classId}`;
@@ -361,31 +391,19 @@ Ask me anything — let's learn together!
     };
   }
   const memory = studentMemory[memoryKey];
-  const favoritePlanetMatch =
-    message.match(/my favorite planet is (.+)/i);
 
+  const favoritePlanetMatch = message.match(/my favorite planet is (.+)/i);
   if (favoritePlanetMatch) {
-    memory.facts.favoritePlanet =
-      favoritePlanetMatch[1].trim();
-
+    memory.facts.favoritePlanet = favoritePlanetMatch[1].trim();
     await updateStudentMemory(studentId, {
       facts: memory.facts,
       updatedAt: Date.now()
     });
-
     return {
-      response:
-        `Got it! I'll remember that your favorite planet is ${memory.facts.favoritePlanet}.`,
+      response: `Got it! I'll remember that your favorite planet is ${memory.facts.favoritePlanet}.`,
       mode: "memory",
       topic: null
     };
-  }
-
-  if (memory?.facts?.favoritePlanet) {
-    await updateStudentMemory(studentId, {
-      facts: memory.facts,
-      updatedAt: Date.now()
-    });
   }
 
   const lower = message
@@ -402,30 +420,23 @@ Ask me anything — let's learn together!
     lower.includes("remember my favorite planet")
   ) {
     return {
-      response:
-        persistentMemory?.facts?.favoritePlanet
-          ? `Your favorite planet is ${persistentMemory.facts.favoritePlanet}.`
-          : "I don't know your favorite planet yet.",
+      response: persistentMemory?.facts?.favoritePlanet
+        ? `Your favorite planet is ${persistentMemory.facts.favoritePlanet}.`
+        : "I don't know your favorite planet yet.",
       mode: "memory",
       topic: null
     };
   }
 
-  const favoriteColorMatch =
-    message.match(/my favorite color is (.+)/i);
-
+  const favoriteColorMatch = message.match(/my favorite color is (.+)/i);
   if (favoriteColorMatch) {
-    memory.facts.favoriteColor =
-      favoriteColorMatch[1].trim();
-
+    memory.facts.favoriteColor = favoriteColorMatch[1].trim();
     await updateStudentMemory(studentId, {
       facts: memory.facts,
       updatedAt: Date.now()
     });
-
     return {
-      response:
-        `Got it! I'll remember that your favorite color is ${memory.facts.favoriteColor}.`,
+      response: `Got it! I'll remember that your favorite color is ${memory.facts.favoriteColor}.`,
       mode: "memory",
       topic: null
     };
@@ -437,10 +448,9 @@ Ask me anything — let's learn together!
     lower.includes("remember my favorite color")
   ) {
     return {
-      response:
-        persistentMemory?.facts?.favoriteColor
-          ? `Your favorite color is ${persistentMemory.facts.favoriteColor}.`
-          : "I don't know your favorite color yet.",
+      response: persistentMemory?.facts?.favoriteColor
+        ? `Your favorite color is ${persistentMemory.facts.favoriteColor}.`
+        : "I don't know your favorite color yet.",
       mode: "memory",
       topic: null
     };
@@ -448,6 +458,7 @@ Ask me anything — let's learn together!
 
   const db = admin.firestore();
 
+  // 1. Fast keyword & cheating check
   const safetyStatus = runSafetyChecks(message, runtimeSettings.blockedTopics);
   if (!safetyStatus.allowed) {
     await logAIActivity({
@@ -459,43 +470,66 @@ Ask me anything — let's learn together!
     });
     if (classId !== "global-hub") {
       try {
-        await db
-          .collection("classes")
-          .doc(classId)
-          .collection("activityLogs")
-          .add({
-            message,
-            topic: memory.topic || "Blocked Topic",
-            mode: "blocked",
-            status: "blocked",
-            studentState: detectStudentState(message),
-            timestamp: new Date().toISOString()
-          });
+        await db.collection("classes").doc(classId).collection("activityLogs").add({
+          message,
+          topic: memory.topic || "Blocked Topic",
+          mode: "blocked",
+          status: "blocked",
+          studentState: detectStudentState(message),
+          timestamp: new Date().toISOString()
+        });
       } catch (err) {
         console.error("Blocked log error:", err);
       }
     }
 
     return {
-      response:
-        "I can’t explain that topic directly, but I can help with other science topics.",
+      response: safetyStatus.message,
       mode: "blocked",
       topic: memory.topic
     };
   }
 
+  // 2. Semantic topic blocking check
+  const semanticBlock = await checkSemanticTopicBlock(message, runtimeSettings.blockedTopics);
+  if (semanticBlock.blocked) {
+    await logAIActivity({
+      userId: studentId,
+      classId,
+      role: "student",
+      subject: semanticBlock.matchedTopic || "Blocked Topic",
+      safetyTriggered: true
+    });
+    if (classId !== "global-hub") {
+      try {
+        await db.collection("classes").doc(classId).collection("activityLogs").add({
+          message,
+          topic: semanticBlock.matchedTopic || "Blocked Topic",
+          mode: "blocked",
+          status: "blocked",
+          studentState: detectStudentState(message),
+          timestamp: new Date().toISOString()
+        });
+      } catch (err) {
+        console.error("Semantic blocked log error:", err);
+      }
+    }
+
+    return {
+      response:
+        "I am unable to assist with that specific topic under current classroom settings. Let's try focusing on a different concept!",
+      mode: "blocked",
+      topic: semanticBlock.matchedTopic || memory.topic
+    };
+  }
+
   const topic = detectTopic(message) || memory.topic;
   const continuation = isContinuation(message, memory);
-  const memoryFacts =
-    persistentMemory?.facts
-      ? `
-
-Known Student Facts:
-${Object.entries(persistentMemory.facts)
-  .map(([key, value]) => `- ${key}: ${value}`)
-  .join("\n")}
-`
-      : "";
+  const memoryFacts = persistentMemory?.facts
+    ? `\n\nKnown Student Facts:\n${Object.entries(persistentMemory.facts)
+        .map(([key, value]) => `- ${key}: ${value}`)
+        .join("\n")}\n`
+    : "";
 
   const prompt = buildPrompt(
     `${memoryFacts}\n\n${message}`,
@@ -516,13 +550,7 @@ ${Object.entries(persistentMemory.facts)
       ]
     });
 
-    if (
-      completion &&
-      completion.choices &&
-      completion.choices.length > 0 &&
-      completion.choices[0].message &&
-      completion.choices[0].message.content
-    ) {
+    if (completion?.choices?.[0]?.message?.content) {
       aiResponse = completion.choices[0].message.content;
     }
   } catch (err) {
@@ -541,17 +569,13 @@ ${Object.entries(persistentMemory.facts)
 
   if (classId !== "global-hub") {
     try {
-      await db
-        .collection("classes")
-        .doc(classId)
-        .collection("activityLogs")
-        .add({
-          message,
-          topic: topic || "General Study Guidance",
-          mode: continuation ? "continuation" : "tutor",
-          studentState: detectStudentState(message),
-          timestamp: new Date().toISOString()
-        });
+      await db.collection("classes").doc(classId).collection("activityLogs").add({
+        message,
+        topic: topic || "General Study Guidance",
+        mode: continuation ? "continuation" : "tutor",
+        studentState: detectStudentState(message),
+        timestamp: new Date().toISOString()
+      });
     } catch (err) {
       console.error("Firestore logging error:", err);
     }
@@ -616,7 +640,7 @@ Create a complete, well-structured HTML classroom document for the teacher's req
 
   const messages = [
     { role: "system", content: systemPrompt },
-    ...history.slice(-6).map(m => ({
+    ...history.slice(-6).map((m) => ({
       role: m.role === "teacher" ? "user" : "assistant",
       content: m.text
     }))
@@ -640,13 +664,7 @@ Create a complete, well-structured HTML classroom document for the teacher's req
       temperature: 0.4
     });
 
-    if (
-      completion &&
-      completion.choices &&
-      completion.choices.length > 0 &&
-      completion.choices[0].message &&
-      completion.choices[0].message.content
-    ) {
+    if (completion?.choices?.[0]?.message?.content) {
       htmlReply = completion.choices[0].message.content.trim();
     }
   } catch (err) {
@@ -654,10 +672,11 @@ Create a complete, well-structured HTML classroom document for the teacher's req
     htmlReply = "<p>Sorry, the document engine encountered an issue.</p>";
   }
 
-  if (htmlReply.startsWith("```html"))
+  if (htmlReply.startsWith("```html")) {
     htmlReply = htmlReply.replace(/^```html/, "").replace(/```$/, "").trim();
-  if (htmlReply.startsWith("```"))
+  } else if (htmlReply.startsWith("```")) {
     htmlReply = htmlReply.replace(/^```/, "").replace(/```$/, "").trim();
+  }
 
   return { html: htmlReply, mode: "document", docAction };
 }

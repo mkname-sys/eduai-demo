@@ -1,3 +1,4 @@
+// ClassSettings.jsx
 import { useState } from "react";
 
 export default function ClassSettings() {

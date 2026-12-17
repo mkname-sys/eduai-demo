@@ -5,7 +5,6 @@ import cors from "cors";
 import admin from "firebase-admin";
 import { processTeacherCommand } from "./teacherEngine.js";
 import { handleStudentMessage, generateTeacherDocument } from "./aiEngine.js";
-import { runSafetyChecks } from "../src/utils/safety/safetyChecks.js";
 
 const app = express();
 app.use(cors());
@@ -42,7 +41,6 @@ app.post("/student-ai", async (req, res) => {
     if (classId && classId !== "global-hub") {
       const classSnap = await db.collection("classes").doc(classId).get();
       if (classSnap.exists) {
-        console.log("CLASS DOC:", classSnap.data());
         classroomRules = classSnap.data().settings || classroomRules;
       }
 
@@ -62,46 +60,6 @@ app.post("/student-ai", async (req, res) => {
           topic: lastLog.topic || "General Study Guidance"
         };
       }
-    }
-
-    const globalSettingsSnap = await db
-      .collection("system")
-      .doc("globalSettings")
-      .get();
-
-    const globalSettings =
-      globalSettingsSnap.exists
-        ? globalSettingsSnap.data()
-        : {};
-
-    const combinedBlockedTopics = [
-      ...(globalSettings.blockedTopics || []),
-      ...(classroomRules.blockedTopics || [])
-    ];
-
-    const safetyStatus = runSafetyChecks(
-      message,
-      combinedBlockedTopics
-    );
-    if (!safetyStatus.allowed) {
-      if (classId && classId !== "global-hub") {
-        await db
-          .collection("classes")
-          .doc(classId)
-          .collection("activityLogs")
-          .add({
-            message,
-            topic: "Blocked Topic",
-            mode: "blocked",
-            status: "blocked",
-            timestamp: new Date().toISOString()
-          });
-      }
-
-      return res.json({
-        reply: safetyStatus.message,
-        mode: "blocked"
-      });
     }
 
     const result = await handleStudentMessage(
@@ -170,20 +128,13 @@ app.post("/ai", async (req, res) => {
 app.post("/teacher/command", async (req, res) => {
   try {
     const { message, command, classId } = req.body;
-
     const teacherMessage = message || command || "";
 
     let effectiveSettings = {};
-
     if (classId) {
-      const classSnap = await db
-        .collection("classes")
-        .doc(classId)
-        .get();
-
+      const classSnap = await db.collection("classes").doc(classId).get();
       if (classSnap.exists) {
-        effectiveSettings =
-          classSnap.data().settings || {};
+        effectiveSettings = classSnap.data().settings || {};
       }
     }
 
@@ -192,10 +143,6 @@ app.post("/teacher/command", async (req, res) => {
       effectiveSettings,
       classId
     );
-
-    if (classId) {
-      await db.collection("classes").doc(classId).update({ settings: result.settings });
-    }
 
     res.json({ settings: result.settings, confirmation: result.confirmation });
   } catch (err) {
@@ -210,7 +157,6 @@ app.post("/teacher/command", async (req, res) => {
 app.get("/teacher/data", async (req, res) => {
   try {
     const { classId } = req.query;
-
     if (!classId) {
       return res.json({ error: "Missing classId" });
     }
@@ -221,7 +167,7 @@ app.get("/teacher/data", async (req, res) => {
       .collection("activityLogs")
       .get();
 
-    const rawLogs = logsSnap.docs.map(doc => doc.data());
+    const rawLogs = logsSnap.docs.map((doc) => doc.data());
 
     const questionCounter = {};
     const topicCounter = {};
@@ -230,10 +176,10 @@ app.get("/teacher/data", async (req, res) => {
 
     let totalInteractions = rawLogs.length;
     let blockedAttemptsCount = rawLogs.filter(
-      log => log.mode === "blocked" || log.status === "blocked"
+      (log) => log.mode === "blocked" || log.status === "blocked"
     ).length;
 
-    rawLogs.forEach(log => {
+    rawLogs.forEach((log) => {
       const text = log.message || log.text || "";
       const topic = log.topic || "General Study Guidance";
 
@@ -256,10 +202,10 @@ app.get("/teacher/data", async (req, res) => {
       }
     });
 
-    const sortMap = obj =>
+    const sortMap = (obj) =>
       Object.entries(obj)
         .sort((a, b) => b[1] - a[1])
-        .map(entry => entry[0]);
+        .map((entry) => entry[0]);
 
     res.json({
       topQuestions: sortMap(questionCounter).slice(0, 3),
@@ -307,26 +253,16 @@ app.get("/teacher/settings", async (req, res) => {
 app.get("/class/info", async (req, res) => {
   try {
     const { classId } = req.query;
-
     if (!classId) {
-      return res.status(400).json({
-        error: "Missing classId"
-      });
+      return res.status(400).json({ error: "Missing classId" });
     }
 
-    const snap = await db
-      .collection("classes")
-      .doc(classId)
-      .get();
-
+    const snap = await db.collection("classes").doc(classId).get();
     if (!snap.exists) {
-      return res.json({
-        name: classId
-      });
+      return res.json({ name: classId });
     }
 
     const data = snap.data();
-
     res.json({
       name: data.name || classId,
       subject: data.subject || "",
@@ -334,10 +270,7 @@ app.get("/class/info", async (req, res) => {
     });
   } catch (err) {
     console.error("Class info route error:", err);
-
-    res.status(500).json({
-      error: "Failed to retrieve class information"
-    });
+    res.status(500).json({ error: "Failed to retrieve class information" });
   }
 });
 
