@@ -5,6 +5,27 @@ import { db, auth } from "../firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import styles from "../styles/discordStyles.js";
 
+const FALLBACK_STUDENT_CLASSES = [
+  {
+    id: "period1_science",
+    name: "Science — Period 1",
+    subject: "Science",
+    shortName: "S"
+  },
+  {
+    id: "period2_math",
+    name: "Math — Period 2",
+    subject: "Math",
+    shortName: "M"
+  },
+  {
+    id: "period3_digital_imaging",
+    name: "Digital Imaging — Period 3",
+    subject: "Digital Imaging",
+    shortName: "D"
+  }
+];
+
 function formatTime() {
   const now = new Date();
   return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -41,41 +62,51 @@ export default function StudentDashboard() {
   }, [messages, activeClass, isTyping]);
 
   useEffect(() => {
-    const fallbackTimer = setTimeout(() => {
-      const mockClasses = [
-  {
-    id: "period1_science",
-    name: "Science — Period 1",
-    subject: "Science",
-    shortName: "S"
-  },
-  {
-    id: "period2_math",
-    name: "Math — Period 2",
-    subject: "Math",
-    shortName: "M"
-  }
-];
-      setClasses(mockClasses);
-      setActiveClass(mockClasses[0]);
+    let resolved = false;
+
+    const applyClasses = (rawList = []) => {
+      const mapById = new Map();
+
+      for (const fallback of FALLBACK_STUDENT_CLASSES) {
+        mapById.set(fallback.id, fallback);
+      }
+
+      rawList.forEach((cls) => {
+        const displayName = cls.name || cls.id;
+        mapById.set(cls.id, {
+          ...cls,
+          name: displayName,
+          subject: cls.subject || "Ecosystem Hub",
+          shortName: cls.shortName || (displayName ? displayName.charAt(0).toUpperCase() : "C")
+        });
+      });
+
+      const merged = Array.from(mapById.values());
+      setClasses(merged);
+      setActiveClass((prev) => {
+        if (!prev) return merged[0] || null;
+        return merged.find((c) => c.id === prev.id) || merged[0] || null;
+      });
       setLoading(false);
+    };
+
+    const fallbackTimer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        applyClasses(FALLBACK_STUDENT_CLASSES);
+      }
     }, 1000);
 
     const unsubscribe = onAuthStateChanged(auth, async () => {
       try {
         const classRef = collection(db, "classes");
         const snap = await getDocs(classRef);
-        const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const list = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 
         if (list.length > 0) {
+          resolved = true;
           clearTimeout(fallbackTimer);
-          const formattedList = list.map(c => ({
-            ...c,
-            shortName: c.name ? c.name.charAt(0).toUpperCase() : "C"
-          }));
-          setClasses(formattedList);
-          setActiveClass(formattedList[0]);
-          setLoading(false);
+          applyClasses(list);
         }
       } catch (err) {
         console.error("Firebase read blocked or empty:", err);
@@ -102,25 +133,28 @@ export default function StudentDashboard() {
       { sender: "user", text: userText, time: timestamp, date }
     ];
 
-    setMessages(prev => ({ ...prev, [currentClassId]: updatedHistory }));
+    setMessages((prev) => ({ ...prev, [currentClassId]: updatedHistory }));
     setInput("");
     setIsTyping(true);
-console.log("STUDENT REQUEST:", {
-  message: userText,
-  studentId: studentId,
-  classId: currentClassId
-});
+    console.log("STUDENT REQUEST:", {
+      message: userText,
+      studentId: studentId,
+      classId: currentClassId
+    });
+
     try {
       const response = await fetch(
-  "https://eduai-api-iifp.onrender.com/student-ai",{
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: userText,
-          studentId: studentId,
-          classId: currentClassId
-        })
-      });
+        "https://eduai-api-iifp.onrender.com/student-ai",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: userText,
+            studentId: studentId,
+            classId: currentClassId
+          })
+        }
+      );
 
       if (!response.ok) throw new Error("Server engine drop");
       const data = await response.json();
@@ -128,7 +162,7 @@ console.log("STUDENT REQUEST:", {
       const aiTimestamp = formatTime();
       const aiDate = formatDate();
 
-      setMessages(prev => ({
+      setMessages((prev) => ({
         ...prev,
         [currentClassId]: [
           ...updatedHistory,
@@ -139,7 +173,7 @@ console.log("STUDENT REQUEST:", {
       console.error("Tutor communication drop:", err);
       const aiTimestamp = formatTime();
       const aiDate = formatDate();
-      setMessages(prev => ({
+      setMessages((prev) => ({
         ...prev,
         [currentClassId]: [
           ...updatedHistory,
@@ -234,12 +268,12 @@ console.log("STUDENT REQUEST:", {
         <div style={{ ...styles.divider, borderColor: "#2e303a", width: "100%" }}></div>
 
         <div
-           style={{ ...styles.channelItem, background: "#1a1a1a", color: "#ffffff" }}
+          style={{ ...styles.channelItem, background: "#1a1a1a", color: "#ffffff" }}
         >
-           🤖 EDUAI Tutor
+          🤖 EDUAI Tutor
         </div>
-          <div style={styles.channelItem}># 📢 class-announcements</div>
-          <div style={styles.channelItem}># 📚 study-materials</div>
+        <div style={styles.channelItem}># 📢 class-announcements</div>
+        <div style={styles.channelItem}># 📚 study-materials</div>
 
         <div style={styles.userFooter}>
           <div style={styles.avatar}>S</div>
@@ -272,12 +306,12 @@ console.log("STUDENT REQUEST:", {
             const showDivider = prevMsg && prevMsg.date !== msg.date;
 
             return (
-              <>
+              <div key={i}>
                 {showDivider && (
                   <div style={styles.sectionDivider}>{msg.date}</div>
                 )}
 
-                <div key={i} style={styles.discordMessageRow}>
+                <div style={styles.discordMessageRow}>
                   <div
                     style={{
                       ...styles.msgAvatar,
@@ -299,7 +333,7 @@ console.log("STUDENT REQUEST:", {
                     </div>
                   </div>
                 </div>
-              </>
+              </div>
             );
           })}
 

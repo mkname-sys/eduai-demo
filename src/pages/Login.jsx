@@ -1,3 +1,4 @@
+// src/pages/Login.jsx
 import { useNavigate } from "react-router-dom";
 
 export default function Login() {
@@ -23,17 +24,13 @@ export default function Login() {
       </p>
 
       <button
-        onClick={() =>
-          navigate("/teacher/class/period1_science/control")
-        }
+        onClick={() => navigate("/teacher")}
       >
         Teacher Demo
       </button>
 
       <button
-        onClick={() =>
-          navigate("/student")
-        }
+        onClick={() => navigate("/student")}
       >
         Student Demo
       </button>

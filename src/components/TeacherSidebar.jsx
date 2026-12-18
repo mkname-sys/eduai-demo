@@ -1,3 +1,4 @@
+// TeacherSidebar.jsx
 import { Link, useParams, useLocation } from "react-router-dom";
 import { appStyles as styles, colors } from "../styles/appStyles";
 
