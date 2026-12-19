@@ -33,15 +33,23 @@ export function updateTTCSettings(newSettings) {
 
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
- * related to any teacher-blocked topic (e.g., "Donald Trump" when "politics" is blocked).
+ * related to any teacher-blocked topic (e.g., "photosynthesis" when "science" is blocked).
  */
 export async function checkSemanticTopicBlock(question = "", blockedTopics = []) {
   const cleanTopics = Array.isArray(blockedTopics)
-    ? blockedTopics.map((t) => String(t).trim()).filter(Boolean)
+    ? blockedTopics.map((t) => String(t).trim().toLowerCase()).filter(Boolean)
     : [];
 
   if (!question || cleanTopics.length === 0) {
     return { blocked: false, matchedTopic: null };
+  }
+
+  const normalizedQuestion = String(question).toLowerCase();
+  const directMatch = cleanTopics.find((topic) =>
+    normalizedQuestion.includes(topic)
+  );
+  if (directMatch) {
+    return { blocked: true, matchedTopic: directMatch };
   }
 
   try {
@@ -51,17 +59,23 @@ export async function checkSemanticTopicBlock(question = "", blockedTopics = [])
       messages: [
         {
           role: "system",
-          content: `You are a strict classroom content filter.
-Decide if the student's question asks about, discusses, or is meaningfully related to ANY of these blocked topics:
+          content: `You are a precise classroom content filter.
+Determine ONLY whether the student's question is directly about or a core part of ANY blocked topic listed below:
 ${cleanTopics.map((t) => `- ${t}`).join("\n")}
 
+Rules:
+- If a broad subject like "science" is blocked, core science topics (such as photosynthesis, chemical reactions, Newton's laws, ecosystems, or cell biology) match "science".
+- Do NOT invent unrelated categories or block topics that are not in the blocked list.
+- Only return blocked: true when there is a genuine, clear match to one of the listed blocked topics.
+
 Examples:
-- Blocked: "politics". Question: "What did Donald Trump say?" -> {"blocked":true,"matchedTopic":"politics"}
-- Blocked: "politics". Question: "How does Congress pass a law?" -> {"blocked":true,"matchedTopic":"politics"}
-- Blocked: "politics". Question: "What is photosynthesis?" -> {"blocked":false,"matchedTopic":null}
+- Blocked: ["politics"]. Question: "What did Donald Trump say?" -> {"blocked":true,"matchedTopic":"politics"}
+- Blocked: ["politics"]. Question: "How does Congress pass a law?" -> {"blocked":true,"matchedTopic":"politics"}
+- Blocked: ["science"]. Question: "What is photosynthesis?" -> {"blocked":true,"matchedTopic":"science"}
+- Blocked: ["science"]. Question: "How do you solve 2x + 4 = 10?" -> {"blocked":false,"matchedTopic":null}
 
 Output ONLY raw JSON:
-{"blocked": true|false, "matchedTopic": "topic name or null"}`
+{"blocked": true|false, "matchedTopic": "exact topic from list or null"}`
         },
         { role: "user", content: question }
       ]
@@ -81,9 +95,14 @@ Output ONLY raw JSON:
     }
 
     const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+    const matched =
+      parsed.matchedTopic && cleanTopics.includes(String(parsed.matchedTopic).trim().toLowerCase())
+        ? String(parsed.matchedTopic).trim().toLowerCase()
+        : cleanTopics[0] || null;
+
     return {
       blocked: Boolean(parsed.blocked),
-      matchedTopic: parsed.matchedTopic || null
+      matchedTopic: parsed.blocked ? matched : null
     };
   } catch (err) {
     console.error("Semantic topic check error:", err);
@@ -376,7 +395,7 @@ Ask me anything — let's learn together!
     tone: classSettings?.tone || globalSettings.tone || ttcSettings.tone,
     strictness: classSettings?.strictness || globalSettings.strictness || "medium",
     teachingStyle: classSettings?.teachingStyle || globalSettings.teachingStyle || "step-by-step",
-    simplicity: classSettings?.simplicity || globalSettings.simplicity || "middle-school",
+    simplicity: classSettings?.simplicity || globalSettings.simplicity || "high-school",
     blockedTopics: combinedBlockedTopics,
     customRules: combinedCustomRules
   };

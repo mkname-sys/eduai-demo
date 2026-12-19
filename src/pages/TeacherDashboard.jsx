@@ -1,4 +1,4 @@
-// TeacherDashboard.jsx
+// src/pages/TeacherDashboard.jsx
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -18,7 +18,7 @@ const DEFAULT_CLASS_SETTINGS = {
   tone: "friendly",
   strictness: "medium",
   teachingStyle: "step-by-step",
-  simplicity: "middle-school",
+  simplicity: "high-school",
   blockedTopics: [],
   customRules: []
 };
@@ -28,7 +28,7 @@ const DEMO_CLASSES = [
     id: "period1_science",
     name: "Science - Period 1",
     subject: "Science",
-    grade: "8th",
+    grade: "High School",
     period: "Period 1",
     isDemo: true
   },
@@ -36,7 +36,7 @@ const DEMO_CLASSES = [
     id: "period2_math",
     name: "Math - Period 2",
     subject: "Math",
-    grade: "8th",
+    grade: "High School",
     period: "Period 2",
     isDemo: true
   },

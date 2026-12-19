@@ -21,18 +21,56 @@ if (!admin.apps.length) {
 }
 const db = admin.firestore();
 
+const DEMO_CLASS_IDS = new Set([
+  "period1_science",
+  "period2_math",
+  "period3_digital_imaging"
+]);
+
+async function isDemoClass(classId) {
+  if (!classId || classId === "global-hub") return true;
+  if (DEMO_CLASS_IDS.has(classId)) return true;
+
+  const snap = await db.collection("classes").doc(classId).get();
+  return snap.exists ? Boolean(snap.data()?.isDemo) : false;
+}
+
+async function authorizeClassAccess(req, res, classId) {
+  if (await isDemoClass(classId)) {
+    return { ok: true, demo: true, user: null };
+  }
+
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    res.status(401).json({ error: "Authentication required for non-demo classroom data." });
+    return { ok: false };
+  }
+
+  try {
+    const decoded = await admin.auth().verifyIdToken(match[1]);
+    return { ok: true, demo: false, user: decoded };
+  } catch (err) {
+    console.error("Token verification failed:", err);
+    res.status(403).json({ error: "Invalid or expired authentication token." });
+    return { ok: false };
+  }
+}
+
 // =============================================================
 // 🟦 1. STUDENT DASHBOARD — MULTI-CHANNEL TUTOR ROUTE
 // =============================================================
 app.post("/student-ai", async (req, res) => {
   try {
     const { message, studentId, classId } = req.body;
+    const access = await authorizeClassAccess(req, res, classId);
+    if (!access.ok) return;
 
     let classroomRules = {
       tone: "friendly",
       strictness: "medium",
       teachingStyle: "step-by-step",
-      simplicity: "middle-school",
+      simplicity: "high-school",
       blockedTopics: [],
       customRules: []
     };
@@ -41,7 +79,10 @@ app.post("/student-ai", async (req, res) => {
     if (classId && classId !== "global-hub") {
       const classSnap = await db.collection("classes").doc(classId).get();
       if (classSnap.exists) {
-        classroomRules = classSnap.data().settings || classroomRules;
+        classroomRules = {
+          ...classroomRules,
+          ...(classSnap.data().settings || {})
+        };
       }
 
       const logsSnap = await db
@@ -128,6 +169,9 @@ app.post("/ai", async (req, res) => {
 app.post("/teacher/command", async (req, res) => {
   try {
     const { message, command, classId } = req.body;
+    const access = await authorizeClassAccess(req, res, classId);
+    if (!access.ok) return;
+
     const teacherMessage = message || command || "";
 
     let effectiveSettings = {};
@@ -160,6 +204,9 @@ app.get("/teacher/data", async (req, res) => {
     if (!classId) {
       return res.json({ error: "Missing classId" });
     }
+
+    const access = await authorizeClassAccess(req, res, classId);
+    if (!access.ok) return;
 
     const logsSnap = await db
       .collection("classes")
@@ -231,6 +278,9 @@ app.get("/teacher/settings", async (req, res) => {
   try {
     const { classId } = req.query;
     if (classId) {
+      const access = await authorizeClassAccess(req, res, classId);
+      if (!access.ok) return;
+
       const snap = await db.collection("classes").doc(classId).get();
       if (snap.exists) return res.json(snap.data().settings || {});
     }
@@ -238,7 +288,7 @@ app.get("/teacher/settings", async (req, res) => {
       tone: "friendly",
       strictness: "medium",
       teachingStyle: "step-by-step",
-      simplicity: "middle-school",
+      simplicity: "high-school",
       blockedTopics: [],
       customRules: []
     });
@@ -256,6 +306,9 @@ app.get("/class/info", async (req, res) => {
     if (!classId) {
       return res.status(400).json({ error: "Missing classId" });
     }
+
+    const access = await authorizeClassAccess(req, res, classId);
+    if (!access.ok) return;
 
     const snap = await db.collection("classes").doc(classId).get();
     if (!snap.exists) {
