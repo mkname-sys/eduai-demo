@@ -12,11 +12,14 @@ const ai = new OpenAI({
   }
 });
 
+const INTERPRET_MODEL =
+  process.env.OPENROUTER_INTERPRET_MODEL || "meta-llama/llama-3.1-8b-instruct";
+
 const defaultSettings = {
   tone: "friendly",
   strictness: "medium",
   teachingStyle: "step-by-step",
-  simplicity: "middle-school",
+  simplicity: "high-school",
   blockedTopics: [],
   customRules: []
 };
@@ -45,6 +48,19 @@ const STYLE_MAP = {
   lecture: "lecture"
 };
 
+const TOPIC_ALIASES = {
+  maths: "math",
+  mathematics: "math",
+  "us history": "u.s. history",
+  "u.s history": "u.s. history",
+  "american history": "u.s. history"
+};
+
+function normalizeTopicLabel(raw = "") {
+  const cleaned = String(raw).toLowerCase().trim().replace(/\s+/g, " ");
+  return TOPIC_ALIASES[cleaned] || cleaned;
+}
+
 function validateEnumFields(updates = {}) {
   const valid = {};
   if (updates.tone && TONE_MAP[String(updates.tone).toLowerCase()]) {
@@ -68,7 +84,7 @@ function sanitizeList(list = []) {
     ...new Set(
       list
         .filter((item) => typeof item === "string")
-        .map((item) => item.toLowerCase().trim())
+        .map((item) => normalizeTopicLabel(item))
         .filter((item) => item.length > 1)
     )
   ];
@@ -139,13 +155,17 @@ function keywordInterpret(message = "") {
     result.simplicity = "high-school";
   }
 
-  const unblockMatch = message.match(/(?:unblock|stop blocking|allow|remove topic)\s+([a-zA-Z0-9\s-]+?)(?:$|,|\.)/i);
+  const unblockMatch = message.match(
+    /(?:unblock|stop blocking|allow|remove topic)\s+([a-zA-Z0-9.\s-]+?)(?:$|,|\.)/i
+  );
   if (unblockMatch && unblockMatch[1]) {
-    result.removeBlockedTopics.push(unblockMatch[1].trim());
+    result.removeBlockedTopics.push(normalizeTopicLabel(unblockMatch[1]));
   } else {
-    const blockMatch = message.match(/(?:block|ban)\s+([a-zA-Z0-9\s-]+?)(?:$|,|\.)/i);
+    const blockMatch = message.match(
+      /(?:block|ban|no)\s+([a-zA-Z0-9.\s-]+?)(?:$|,|\.)/i
+    );
     if (blockMatch && blockMatch[1]) {
-      result.addBlockedTopics.push(blockMatch[1].trim());
+      result.addBlockedTopics.push(normalizeTopicLabel(blockMatch[1]));
     }
   }
 
@@ -155,7 +175,7 @@ function keywordInterpret(message = "") {
 async function aiInterpret(message = "", currentSettings = {}) {
   try {
     const completion = await ai.chat.completions.create({
-      model: "meta-llama/llama-3.1-8b-instruct",
+      model: INTERPRET_MODEL,
       temperature: 0.1,
       messages: [
         {
@@ -182,8 +202,11 @@ Allowed JSON keys (ONLY include keys that should change):
   "resetAll": true
 }
 
+Normalize topic names cleanly (e.g. "maths" -> "math", "u.s history" / "us history" -> "u.s. history").
 Interpret meaning, not just exact keywords.
 Examples:
+- "no maths" -> {"addBlockedTopics":["math"]}
+- "block U.S history" -> {"addBlockedTopics":["u.s. history"]}
 - "Make the AI more challenging but keep it encouraging." -> {"strictness":"high","tone":"friendly"}
 - "Don't let students discuss elections or dating." -> {"addBlockedTopics":["elections","dating"]}
 - "You can allow politics again." -> {"removeBlockedTopics":["politics"]}
