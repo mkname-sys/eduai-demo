@@ -1,64 +1,82 @@
 // src/pages/AITutor.jsx
 import React, { useEffect, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 
+const DEFAULT_SETTINGS = {
+  tone: "friendly",
+  strictness: "medium",
+  teachingStyle: "step-by-step",
+  simplicity: "middle-school",
+  blockedTopics: [],
+  customRules: []
+};
+
 export default function AITutor({ id, studentId }) {
-  const [, setSettings] = useState({
-    tone: "friendly",
-    strictness: "medium",
-    teachingStyle: "step-by-step",
-    simplicity: "middle-school",
-    blockedTopics: [],
-    customRules: []
-  });
-  const [loading, setLoading] = useState(true);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(Boolean(id));
+  const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
 
   useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const ref = doc(db, "classes", id);
-        const snap = await getDoc(ref);
+    if (!id) {
+      setLoading(false);
+      return;
+    }
 
-        if (snap.exists() && snap.data().settings) {
+    setLoading(true);
+    const ref = doc(db, "classes", id);
+
+    const unsubscribe = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists() && snap.data()?.settings) {
           const activeRules = snap.data().settings;
           setSettings({
+            ...DEFAULT_SETTINGS,
             ...activeRules,
             blockedTopics: activeRules.blockedTopics || [],
             customRules: activeRules.customRules || []
           });
+        } else {
+          setSettings(DEFAULT_SETTINGS);
         }
-      } catch (err) {
+        setLoading(false);
+      },
+      (err) => {
         console.error("Failed to read config:", err);
-      } finally {
         setLoading(false);
       }
-    };
+    );
 
-    if (id) loadSettings();
+    return () => unsubscribe();
   }, [id]);
 
   const sendMessage = async () => {
-    if (!input.trim()) return;
+    const trimmed = input.trim();
+    if (!trimmed || sending) return;
 
-    const userMsg = { role: "student", text: input };
-    setMessages(prev => [...prev, userMsg]);
+    const userMsg = { role: "student", text: trimmed };
+    setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setSending(true);
 
     try {
-      const res = await fetch(
-  "https://eduai-api-iifp.onrender.com/student-ai",
-  {
+      const res = await fetch("https://eduai-api-iifp.onrender.com/student-ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: input,
+          message: trimmed,
           studentId: studentId || "local-student",
-          classId: id || "global-hub"
+          classId: id || "global-hub",
+          classSettings: settings
         })
       });
+
+      if (!res.ok) {
+        throw new Error(`Request failed with status ${res.status}`);
+      }
 
       const data = await res.json();
 
@@ -66,18 +84,29 @@ export default function AITutor({ id, studentId }) {
         role: "assistant",
         text:
           data.reply ||
+          data.response ||
           "I'm sorry, I couldn't process that response from the AI network model core. Please try typing your question again!"
       };
 
-      setMessages(prev => [...prev, aiMsg]);
+      setMessages((prev) => [...prev, aiMsg]);
     } catch (err) {
       console.error("Tutor request failed:", err);
-      const aiMsg = {
-        role: "assistant",
-        text:
-          "The tutor connection had an issue. Try again in a moment."
-      };
-      setMessages(prev => [...prev, aiMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: "The tutor connection had an issue. Try again in a moment."
+        }
+      ]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
     }
   };
 
@@ -89,7 +118,11 @@ export default function AITutor({ id, studentId }) {
     <div className="ai-tutor-workspace">
       <div className="messages">
         {messages.map((m, i) => (
-          <div key={i} className={m.role === "student" ? "msg-student" : "msg-assistant"}>
+          <div
+            key={i}
+            className={m.role === "student" ? "msg-student" : "msg-assistant"}
+            style={m.role === "assistant" ? { whiteSpace: "pre-line" } : undefined}
+          >
             {m.text}
           </div>
         ))}
@@ -97,10 +130,14 @@ export default function AITutor({ id, studentId }) {
       <div className="input-row">
         <input
           value={input}
-          onChange={e => setInput(e.target.value)}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
           placeholder="Ask the tutor anything..."
+          disabled={sending}
         />
-        <button onClick={sendMessage}>Send</button>
+        <button onClick={sendMessage} disabled={sending}>
+          {sending ? "Sending..." : "Send"}
+        </button>
       </div>
     </div>
   );

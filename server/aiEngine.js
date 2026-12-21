@@ -33,7 +33,7 @@ export function updateTTCSettings(newSettings) {
 
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
- * related to any teacher-blocked topic (e.g., "photosynthesis" when "science" is blocked).
+ * related to any teacher-blocked topic (e.g., "product of 2 and 2" when "math" is blocked).
  */
 export async function checkSemanticTopicBlock(question = "", blockedTopics = []) {
   const cleanTopics = Array.isArray(blockedTopics)
@@ -65,6 +65,7 @@ ${cleanTopics.map((t) => `- ${t}`).join("\n")}
 
 Rules:
 - If a broad subject like "science" is blocked, core science topics (such as photosynthesis, chemical reactions, Newton's laws, ecosystems, or cell biology) match "science".
+- If "math" (or "maths") is blocked, math terms and word problems—including "product" (multiplication), "sum" (addition), "difference" (subtraction), "quotient" (division), percentages/fractions like "2 of 234", equations, and calculations—match "math".
 - Do NOT invent unrelated categories or block topics that are not in the blocked list.
 - Only return blocked: true when there is a genuine, clear match to one of the listed blocked topics.
 
@@ -72,6 +73,8 @@ Examples:
 - Blocked: ["politics"]. Question: "What did Donald Trump say?" -> {"blocked":true,"matchedTopic":"politics"}
 - Blocked: ["politics"]. Question: "How does Congress pass a law?" -> {"blocked":true,"matchedTopic":"politics"}
 - Blocked: ["science"]. Question: "What is photosynthesis?" -> {"blocked":true,"matchedTopic":"science"}
+- Blocked: ["math"]. Question: "what is the product of 2 and 2" -> {"blocked":true,"matchedTopic":"math"}
+- Blocked: ["math"]. Question: "what is 2 of 234" -> {"blocked":true,"matchedTopic":"math"}
 - Blocked: ["science"]. Question: "How do you solve 2x + 4 = 10?" -> {"blocked":false,"matchedTopic":null}
 
 Output ONLY raw JSON:
@@ -95,9 +98,12 @@ Output ONLY raw JSON:
     }
 
     const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+    const parsedTopic = parsed.matchedTopic
+      ? String(parsed.matchedTopic).trim().toLowerCase()
+      : null;
     const matched =
-      parsed.matchedTopic && cleanTopics.includes(String(parsed.matchedTopic).trim().toLowerCase())
-        ? String(parsed.matchedTopic).trim().toLowerCase()
+      parsedTopic && cleanTopics.includes(parsedTopic)
+        ? parsedTopic
         : cleanTopics[0] || null;
 
     return {
@@ -116,7 +122,8 @@ function detectTopic(message) {
   if (lower.includes("photosynthesis") || lower.includes("plants")) return "photosynthesis";
   if (lower.includes("cell") || lower.includes("mitochondria") || lower.includes("organelle"))
     return "biology";
-  if (lower.match(/\d+x\d+/) || lower.includes("multiply")) return "multiplication";
+  if (lower.match(/\d+x\d+/) || lower.includes("multiply") || lower.includes("product"))
+    return "multiplication";
   if (lower.includes("equation") || lower.includes("solve")) return "algebra";
   return null;
 }
@@ -181,10 +188,10 @@ Current Classroom Settings:
 
   if (runtimeSettings.blockedTopics && runtimeSettings.blockedTopics.length > 0) {
     style += `
-BLOCKED TOPICS (MANDATORY — NEVER DISCUSS OR ANSWER):
+BLOCKED TOPICS (MANDATORY — NEVER DISCUSS, SOLVE, OR ANSWER):
 ${runtimeSettings.blockedTopics.map((t) => `- ${t}`).join("\n")}
 
-If the student asks anything directly or indirectly related to a blocked topic (including related people, events, or subtopics), politely refuse and redirect to allowed schoolwork.
+Before answering, check if the student's question falls under ANY blocked topic above—including synonyms, subtopics, math operations (such as "product" meaning multiplication or percentages/ratios), related people, or events. If it does, do NOT answer or solve it; politely refuse in 1-2 short sentences and redirect to allowed schoolwork.
 `;
   }
 

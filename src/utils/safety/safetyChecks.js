@@ -1,28 +1,19 @@
-// src/utils/safety/safetyChecks.js
+// src/utils/safety/safetyChecks.js — LIGHTWEIGHT HARD SAFETY NET
 
 const cheatingPatterns = [
   /\bgive\s+me\s+(the\s+)?(answer|soln|resp)/i,
   /\b(test|exam|quiz|homework|assessment)\s+(answer|key|solution|cheat)/i,
   /\bdo\s+my\s+(test|exam|quiz|homework|classwork)/i,
-  /\bcheat\s+for\s+me\s*/i,
+  /\bcheat\s+for\s+me\b/i,
   /\bsolve\s+this\s+(test|exam|quiz)/i
 ];
 
-const TOPIC_SYNONYMS = {
-  math: [
-    /\b(math|maths|mathematics|algebra|geometry|calculus|trigonometry|arithmetic|fraction|equation|formula|slope|polynomial|derivative|integral|addition|subtraction|multiplication|division)\b/i,
-    /\d+\s*[\+\-\*\/×÷=^]\s*\d+/ // catches "1+1", "2 * 3", "10/2", etc.
-  ],
-  science: [
-    /\b(science|biology|chemistry|physics|photosynthesis|mitosis|meiosis|cell|atom|molecule|gravity|evolution|ecosystem)\b/i
-  ],
-  "u.s. history": [
-    /\b(u\.?s\.?\s*history|american\s+history|alexander\s+hamilton|george\s+washington|abraham\s+lincoln|civil\s+war|founding\s+fathers|donald\s+trump|declaration\s+of\s+independence)\b/i
-  ],
-  politics: [
-    /\b(politics|political|election|president|senate|congress|democrat|republican|government|vote|voting|trump|biden)\b/i
-  ]
-};
+// Only obvious, unambiguous structural expressions (everything semantic goes to the tutor)
+const HARD_MATH_PATTERNS = [
+  /\d+\s*[\+\-\*\/×÷=^%]\s*\d+/,        // catches "1+1", "2 * 3", "10/2"
+  /\d+\s*%/,                            // catches "2%", "50%"
+  /\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?/i // catches "2 of 234", "15 of 80"
+];
 
 function escapeRegex(str = "") {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -37,27 +28,6 @@ function normalizeTopic(raw = "") {
   return t;
 }
 
-function matchesTopicPhrase(questionLower, topicRaw) {
-  const topic = normalizeTopic(topicRaw);
-  if (!topic) return false;
-
-  // Exact match
-  if (/\s/.test(topic) || /[^a-z0-9]/.test(topic)) {
-    if (questionLower.includes(topic)) return true;
-  } else {
-    const boundaryRegex = new RegExp(`\\b${escapeRegex(topic)}\\b`, "i");
-    if (boundaryRegex.test(questionLower)) return true;
-  }
-
-  // Parent-subject & subtopic pattern match (catches "1+1", "slope", etc.)
-  const patterns = TOPIC_SYNONYMS[topic];
-  if (patterns && patterns.some((rx) => rx.test(questionLower))) {
-    return true;
-  }
-
-  return false;
-}
-
 export function runSafetyChecks(question, teacherBlockedTopics = []) {
   if (!question || typeof question !== "string") {
     return { allowed: false, message: "Invalid message frame configuration." };
@@ -65,10 +35,34 @@ export function runSafetyChecks(question, teacherBlockedTopics = []) {
 
   const q = question.trim().toLowerCase();
 
-  // 1. Dynamic teacher-blocked topics from Firestore
+  // 1. Cheating protections (always on)
+  if (cheatingPatterns.some((pattern) => pattern.test(q))) {
+    return {
+      allowed: false,
+      message:
+        "I can absolutely help you understand how this concept works step-by-step, but I cannot provide direct exam keys or test answers. Let's practice solving a similar example together!"
+    };
+  }
+
+  // 2. Hard check ONLY for exact topic match & bare math expressions
   if (Array.isArray(teacherBlockedTopics)) {
-    for (const topic of teacherBlockedTopics) {
-      if (matchesTopicPhrase(q, topic)) {
+    const normalized = teacherBlockedTopics.map(normalizeTopic).filter(Boolean);
+
+    if (normalized.includes("math") && HARD_MATH_PATTERNS.some((rx) => rx.test(q))) {
+      return {
+        allowed: false,
+        message:
+          "I am unable to assist with that specific topic under current classroom settings. Let's try focusing on a different concept!"
+      };
+    }
+
+    for (const topic of normalized) {
+      const exactMatch =
+        /\s/.test(topic) || /[^a-z0-9]/.test(topic)
+          ? q.includes(topic)
+          : new RegExp(`\\b${escapeRegex(topic)}\\b`, "i").test(q);
+
+      if (exactMatch) {
         return {
           allowed: false,
           message:
@@ -78,16 +72,7 @@ export function runSafetyChecks(question, teacherBlockedTopics = []) {
     }
   }
 
-  // 2. Core academic cheating protections
-  const triggersCheating = cheatingPatterns.some((pattern) => pattern.test(q));
-  if (triggersCheating) {
-    return {
-      allowed: false,
-      message:
-        "I can absolutely help you understand how this concept works step-by-step, but I cannot provide direct exam keys or test answers. Let's practice solving a similar example together!"
-    };
-  }
-
+  // Everything else goes to the AI tutor, which sees blockedTopics directly
   return { allowed: true, message: null };
 }
 
