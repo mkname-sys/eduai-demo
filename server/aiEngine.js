@@ -31,6 +31,15 @@ export function updateTTCSettings(newSettings) {
   ttcSettings = { ...ttcSettings, ...newSettings };
 }
 
+function inferSubjectFromClassId(classId = "") {
+  const id = String(classId || "").toLowerCase();
+  if (id.includes("science")) return "Science";
+  if (id.includes("math")) return "Math";
+  if (id.includes("digital_imaging") || id.includes("imaging")) return "Digital Imaging";
+  if (id.includes("history")) return "History";
+  return "this class";
+}
+
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
  * related to any teacher-blocked topic (e.g., "product of 2 and 2" when "math" is blocked).
@@ -168,11 +177,18 @@ function detectStudentState(message) {
   return "normal";
 }
 
-function buildPrompt(message, topic, continuation, memory, runtimeSettings) {
+function buildPrompt(
+  message,
+  topic,
+  continuation,
+  memory,
+  runtimeSettings,
+  classSubject = "this class"
+) {
   const studentState = detectStudentState(message);
 
   let style = `
-You are EDUAI, an adaptive educational assistant.
+You are EDUAI, an adaptive educational assistant for ${classSubject}.
 
 IMPORTANT:
 The classroom settings below are mandatory.
@@ -180,6 +196,7 @@ You must follow them even if they conflict with your default behavior.
 
 Current Classroom Settings:
 
+- Active Class Subject: ${classSubject}
 - Tone: ${runtimeSettings.tone}
 - Strictness: ${runtimeSettings.strictness}
 - Teaching Style: ${runtimeSettings.teachingStyle}
@@ -191,7 +208,7 @@ Current Classroom Settings:
 BLOCKED TOPICS (MANDATORY — NEVER DISCUSS, SOLVE, OR ANSWER):
 ${runtimeSettings.blockedTopics.map((t) => `- ${t}`).join("\n")}
 
-Before answering, check if the student's question falls under ANY blocked topic above—including synonyms, subtopics, math operations (such as "product" meaning multiplication or percentages/ratios), related people, or events. If it does, do NOT answer or solve it; politely refuse in 1-2 short sentences and redirect to allowed schoolwork.
+Before answering, check if the student's question falls under ANY blocked topic above—including synonyms, subtopics, math operations (such as "product" meaning multiplication or percentages/ratios), related people, or events. If it does, do NOT answer or solve it; politely refuse in 1-2 short sentences and redirect the student back to ${classSubject} (never suggest a different blocked subject).
 `;
   }
 
@@ -355,8 +372,11 @@ export async function handleStudentMessage(
   studentId,
   classSettings = {},
   classId = "global-hub",
-  lastContext = {}
+  lastContext = {},
+  classSubject = null
 ) {
+  const resolvedSubject =
+    classSubject || classSettings?.subject || inferSubjectFromClassId(classId);
   const globalMemory = await getGlobalMemory();
   const persistentMemory = await getStudentMemory(studentId);
 
@@ -562,7 +582,8 @@ Ask me anything — let's learn together!
     topic,
     continuation,
     memory,
-    runtimeSettings
+    runtimeSettings,
+    resolvedSubject
   );
 
   let aiResponse = "";

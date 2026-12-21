@@ -1,4 +1,4 @@
-// src/pages/StudentDashboard.jsx — DISCORD-STYLE STUDENT HUB (UPGRADED)
+// src/pages/StudentDashboard.jsx — MODERN DARK STUDENT HUB
 import { useState, useEffect, useRef } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db, auth } from "../firebase";
@@ -25,6 +25,24 @@ const FALLBACK_STUDENT_CLASSES = [
     shortName: "D"
   }
 ];
+
+const QUICK_PROMPTS_BY_SUBJECT = {
+  Science: [
+    "Explain photosynthesis step by step",
+    "Quiz me on cell division",
+    "Give me a real-world example of gravity"
+  ],
+  Math: [
+    "Help me solve a linear equation step by step",
+    "Explain ratios and percentages with an example",
+    "Give me a practice word problem"
+  ],
+  "Digital Imaging": [
+    "Explain composition and rule of thirds",
+    "How does color contrast affect mood?",
+    "Give me a quick photo editing checklist"
+  ]
+};
 
 function formatTime() {
   const now = new Date();
@@ -77,7 +95,8 @@ export default function StudentDashboard() {
           ...cls,
           name: displayName,
           subject: cls.subject || "Ecosystem Hub",
-          shortName: cls.shortName || (displayName ? displayName.charAt(0).toUpperCase() : "C")
+          shortName:
+            cls.shortName || (displayName ? displayName.charAt(0).toUpperCase() : "C")
         });
       });
 
@@ -119,10 +138,10 @@ export default function StudentDashboard() {
     };
   }, []);
 
-  const sendMessage = async () => {
-    if (!input.trim() || isTyping || !activeClass) return;
+  const submitQuestion = async (rawText) => {
+    const userText = String(rawText || "").trim();
+    if (!userText || isTyping || !activeClass) return;
 
-    const userText = input.trim();
     const currentClassId = activeClass.id;
     const currentChatHistory = messages[currentClassId] || [];
     const timestamp = formatTime();
@@ -136,11 +155,6 @@ export default function StudentDashboard() {
     setMessages((prev) => ({ ...prev, [currentClassId]: updatedHistory }));
     setInput("");
     setIsTyping(true);
-    console.log("STUDENT REQUEST:", {
-      message: userText,
-      studentId: studentId,
-      classId: currentClassId
-    });
 
     try {
       const response = await fetch(
@@ -150,8 +164,9 @@ export default function StudentDashboard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message: userText,
-            studentId: studentId,
-            classId: currentClassId
+            studentId,
+            classId: currentClassId,
+            classSubject: activeClass.subject
           })
         }
       );
@@ -191,7 +206,10 @@ export default function StudentDashboard() {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter") sendMessage();
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submitQuestion(input);
+    }
   };
 
   const handleScroll = () => {
@@ -201,14 +219,18 @@ export default function StudentDashboard() {
   };
 
   useEffect(() => {
-    if (!chatRef.current) return;
-    chatRef.current.addEventListener("scroll", handleScroll);
-    return () => chatRef.current.removeEventListener("scroll", handleScroll);
-  }, []);
+    const el = chatRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", handleScroll);
+    return () => el.removeEventListener("scroll", handleScroll);
+  }, [loading]);
 
   const scrollToBottom = () => {
     if (chatRef.current) {
-      chatRef.current.scrollTo({ top: chatRef.current.scrollHeight, behavior: "smooth" });
+      chatRef.current.scrollTo({
+        top: chatRef.current.scrollHeight,
+        behavior: "smooth"
+      });
     }
   };
 
@@ -216,30 +238,38 @@ export default function StudentDashboard() {
     return (
       <div
         style={{
-          background: "#202225",
-          color: "#ffffff",
+          background: "#09090b",
+          color: "#e4e4e7",
           height: "100vh",
           width: "100vw",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: "16px",
-          fontFamily: "system-ui, sans-serif"
+          fontSize: "15px",
+          fontFamily: "system-ui, -apple-system, sans-serif"
         }}
       >
-        Syncing course channels and connecting database servers...
+        Syncing course channels...
       </div>
     );
   }
 
   const activeChatMessages = messages[activeClass?.id] || [];
+  const quickPrompts =
+    QUICK_PROMPTS_BY_SUBJECT[activeClass?.subject] || [
+      "Help me understand this topic step by step",
+      "Give me a quick practice question",
+      "Summarize the key ideas"
+    ];
 
   return (
     <div style={styles.discordWrapper}>
-      {/* SIDEBAR */}
+      {/* CLASS RAIL */}
       <div style={styles.serverSidebar}>
-        <div style={styles.eduaiLogo}>⭐</div>
-        <div style={styles.divider}></div>
+        <div style={styles.eduaiLogo} title="EDUAI Student Hub">
+          ★
+        </div>
+        <div style={styles.divider} />
 
         {classes.map((cls) => {
           const isSelected = activeClass?.id === cls.id;
@@ -249,9 +279,10 @@ export default function StudentDashboard() {
               onClick={() => setActiveClass(cls)}
               style={{
                 ...styles.serverIcon,
-                borderRadius: isSelected ? "16px" : "50%",
-                background: isSelected ? "#ffffff" : "#1a1a1a",
-                color: isSelected ? "#000000" : "#ffffff"
+                borderRadius: isSelected ? "12px" : "999px",
+                background: isSelected ? "#ffffff" : "#15171c",
+                color: isSelected ? "#09090b" : "#a1a1aa",
+                border: isSelected ? "1px solid #ffffff" : "1px solid #23262f"
               }}
               title={cls.name}
             >
@@ -264,20 +295,22 @@ export default function StudentDashboard() {
       {/* CHANNEL SIDEBAR */}
       <div style={styles.channelSidebar}>
         <h3 style={styles.serverTitle}>{activeClass?.name || "Select Course"}</h3>
-        <p style={styles.serverSubtitle}>{activeClass?.subject || "Ecosystem Hub"}</p>
-        <div style={{ ...styles.divider, borderColor: "#2e303a", width: "100%" }}></div>
+        <p style={styles.serverSubtitle}>{activeClass?.subject || "Classroom"}</p>
+        <div style={{ ...styles.divider, width: "100%", marginBottom: "10px" }} />
 
-        <div
-          style={{ ...styles.channelItem, background: "#1a1a1a", color: "#ffffff" }}
-        >
+        <div style={{ ...styles.channelItem, background: "#1b1e26", color: "#ffffff" }}>
           🤖 EDUAI Tutor
         </div>
-        <div style={styles.channelItem}># 📢 class-announcements</div>
-        <div style={styles.channelItem}># 📚 study-materials</div>
+        <div style={{ ...styles.channelItem, opacity: 0.55, cursor: "default" }}>
+          # 📢 class-announcements
+        </div>
+        <div style={{ ...styles.channelItem, opacity: 0.55, cursor: "default" }}>
+          # 📚 study-materials
+        </div>
 
         <div style={styles.userFooter}>
           <div style={styles.avatar}>S</div>
-          <div style={{ fontSize: "13px", fontWeight: "600", color: "#ffffff" }}>
+          <div style={{ fontSize: "13px", fontWeight: "500", color: "#e4e4e7" }}>
             Student Account
           </div>
         </div>
@@ -286,92 +319,127 @@ export default function StudentDashboard() {
       {/* MAIN CHAT */}
       <div style={styles.chatViewport}>
         <div style={styles.topAppBar}>
-          <span style={{ fontWeight: "700", fontSize: "16px", color: "#ffffff" }}>
+          <span style={{ fontWeight: "600", fontSize: "15px", color: "#f4f4f5" }}>
             🤖 EDUAI Tutor
+          </span>
+          <span style={{ fontSize: "12px", color: "#71717a" }}>
+            {activeClass?.name}
           </span>
         </div>
 
         <div ref={chatRef} style={styles.messageBox}>
-          {/* SECTION DIVIDER */}
-          {activeChatMessages.length > 0 && (
-            <div style={styles.sectionDivider}>
-              {activeChatMessages[0].date}
+          {activeChatMessages.length === 0 ? (
+            <div style={styles.emptyState}>
+              <div>
+                <h2 style={styles.emptyTitle}>What would you like to learn today?</h2>
+                <p style={styles.emptySubtitle}>
+                  Ask a question for {activeClass?.name} or pick a starter below.
+                </p>
+              </div>
+
+              <div style={styles.promptRow}>
+                {quickPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => submitQuestion(prompt)}
+                    style={styles.promptChip}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             </div>
+          ) : (
+            <>
+              <div style={styles.sectionDivider}>{activeChatMessages[0].date}</div>
+
+              {activeChatMessages.map((msg, i) => {
+                const isUser = msg.sender === "user";
+                const prevMsg = activeChatMessages[i - 1];
+                const showDivider = prevMsg && prevMsg.date !== msg.date;
+
+                return (
+                  <div key={i}>
+                    {showDivider && (
+                      <div style={styles.sectionDivider}>{msg.date}</div>
+                    )}
+
+                    <div style={styles.discordMessageRow}>
+                      <div
+                        style={{
+                          ...styles.msgAvatar,
+                          background: isUser ? "#27272a" : "#14171f"
+                        }}
+                      >
+                        {isUser ? "S" : "AI"}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={styles.msgMetaRow}>
+                          <span style={styles.msgAuthor}>
+                            {isUser ? "Student" : "EDUAI Assistant"}
+                          </span>
+                          <span style={styles.msgTime}>{msg.time || "Now"}</span>
+                        </div>
+                        <div style={isUser ? styles.msgBubble : styles.msgBubbleAI}>
+                          {msg.text}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
           )}
 
-          {/* MESSAGES */}
-          {activeChatMessages.map((msg, i) => {
-            const isUser = msg.sender === "user";
-            const prevMsg = activeChatMessages[i - 1];
-            const showDivider = prevMsg && prevMsg.date !== msg.date;
-
-            return (
-              <div key={i}>
-                {showDivider && (
-                  <div style={styles.sectionDivider}>{msg.date}</div>
-                )}
-
-                <div style={styles.discordMessageRow}>
-                  <div
-                    style={{
-                      ...styles.msgAvatar,
-                      background: isUser ? "#ffffff" : "#0d0d0d",
-                      color: isUser ? "#000000" : "#ffffff"
-                    }}
-                  >
-                    {isUser ? "S" : "AI"}
-                  </div>
-                  <div>
-                    <div style={styles.msgMetaRow}>
-                      <span style={styles.msgAuthor}>
-                        {isUser ? "Student" : "EDUAI Assistant"}
-                      </span>
-                      <span style={styles.msgTime}>{msg.time || "Now"}</span>
-                    </div>
-                    <div style={isUser ? styles.msgBubble : styles.msgBubbleAI}>
-                      {msg.text}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* TYPING */}
           {isTyping && (
-            <div style={{ ...styles.discordMessageRow, opacity: 0.7 }}>
-              <div style={{ ...styles.msgAvatar, background: "#0d0d0d" }}>AI</div>
+            <div style={{ ...styles.discordMessageRow, opacity: 0.85 }}>
+              <div style={styles.msgAvatar}>AI</div>
               <div>
                 <div style={styles.msgMetaRow}>
                   <span style={styles.msgAuthor}>EDUAI Assistant</span>
                 </div>
                 <div style={styles.typingDots}>
-                  <div style={{ ...styles.typingDot, animationDelay: "0s" }}></div>
-                  <div style={{ ...styles.typingDot, animationDelay: "0.2s" }}></div>
-                  <div style={{ ...styles.typingDot, animationDelay: "0.4s" }}></div>
+                  <div style={{ ...styles.typingDot, animationDelay: "0s" }} />
+                  <div style={{ ...styles.typingDot, animationDelay: "0.2s" }} />
+                  <div style={{ ...styles.typingDot, animationDelay: "0.4s" }} />
                 </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* SCROLL BUTTON */}
         {showScrollButton && (
           <button style={styles.scrollButton} onClick={scrollToBottom}>
             ↓
           </button>
         )}
 
-        {/* INPUT */}
         <div style={styles.inputContainer}>
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask EDUAI anything..."
-            style={styles.discordInput}
-            disabled={isTyping}
-          />
+          <div style={styles.composerBar}>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={`Ask EDUAI anything in ${activeClass?.subject || "class"}...`}
+              style={styles.composerInput}
+              disabled={isTyping}
+            />
+            <button
+              type="button"
+              onClick={() => submitQuestion(input)}
+              disabled={isTyping || !input.trim()}
+              style={{
+                ...styles.sendButton,
+                background: input.trim() && !isTyping ? "#ffffff" : "#22252e",
+                color: input.trim() && !isTyping ? "#09090b" : "#71717a",
+                cursor: input.trim() && !isTyping ? "pointer" : "default"
+              }}
+              title="Send message"
+            >
+              ↑
+            </button>
+          </div>
         </div>
       </div>
     </div>
