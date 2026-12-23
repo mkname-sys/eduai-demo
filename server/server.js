@@ -202,7 +202,7 @@ app.get("/teacher/data", async (req, res) => {
   try {
     const { classId } = req.query;
     if (!classId) {
-      return res.json({ error: "Missing classId" });
+      return res.status(400).json({ error: "Missing classId" });
     }
 
     const access = await authorizeClassAccess(req, res, classId);
@@ -216,32 +216,66 @@ app.get("/teacher/data", async (req, res) => {
 
     const rawLogs = logsSnap.docs.map((doc) => doc.data());
 
-    const questionCounter = {};
-    const topicCounter = {};
-    const struggleCounter = {};
+    const questionMap = new Map(); // normalizedKey -> { text, count }
+    const topicMap = new Map(); // topic -> count
+    const struggleMap = new Map(); // topic -> count
+    const blockedMap = new Map(); // label -> { prompt, topic, count }
     const hintCounter = {};
 
+    const isNoiseTopic = (t = "") => {
+      const clean = String(t).trim().toLowerCase();
+      return (
+        !clean ||
+        clean === "greeting" ||
+        clean === "blocked topic" ||
+        clean === "blocked"
+      );
+    };
+
     let totalInteractions = rawLogs.length;
-    let blockedAttemptsCount = rawLogs.filter(
-      (log) => log.mode === "blocked" || log.status === "blocked"
-    ).length;
+    let blockedAttemptsCount = 0;
 
     rawLogs.forEach((log) => {
-      const text = log.message || log.text || "";
-      const topic = log.topic || "General Study Guidance";
+      const rawText = String(log.message || log.text || "").trim();
+      const topic = String(log.topic || "General Study Guidance").trim();
+      const isBlocked = log.mode === "blocked" || log.status === "blocked";
 
-      if (text.length > 10) {
-        questionCounter[text] = (questionCounter[text] || 0) + 1;
+      if (isBlocked) {
+        blockedAttemptsCount += 1;
+        const blockedLabel = rawText || topic || "Restricted topic";
+        const key = blockedLabel.toLowerCase();
+        const existing = blockedMap.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          blockedMap.set(key, {
+            prompt: blockedLabel,
+            topic: isNoiseTopic(topic) ? "Blocked Topic" : topic,
+            count: 1
+          });
+        }
+        return;
       }
 
-      if (
-        log.mode === "continuation" ||
-        log.studentState === "confused" ||
-        log.studentState === "frustrated"
-      ) {
-        struggleCounter[topic] = (struggleCounter[topic] || 0) + 1;
-      } else {
-        topicCounter[topic] = (topicCounter[topic] || 0) + 1;
+      if (rawText.length > 1 && !isNoiseTopic(topic)) {
+        const qKey = rawText.toLowerCase();
+        const existingQ = questionMap.get(qKey);
+        if (existingQ) {
+          existingQ.count += 1;
+        } else {
+          questionMap.set(qKey, { text: rawText, count: 1 });
+        }
+      }
+
+      if (!isNoiseTopic(topic)) {
+        topicMap.set(topic, (topicMap.get(topic) || 0) + 1);
+
+        if (
+          log.studentState === "confused" ||
+          log.studentState === "frustrated"
+        ) {
+          struggleMap.set(topic, (struggleMap.get(topic) || 0) + 1);
+        }
       }
 
       if (log.hintType) {
@@ -249,15 +283,29 @@ app.get("/teacher/data", async (req, res) => {
       }
     });
 
-    const sortMap = (obj) =>
-      Object.entries(obj)
-        .sort((a, b) => b[1] - a[1])
-        .map((entry) => entry[0]);
+    const topQuestions = Array.from(questionMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    const topTopics = Array.from(topicMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([topic, count]) => ({ topic, count }));
+
+    const struggleTopics = Array.from(struggleMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([topic, count]) => ({ topic, count }));
+
+    const recentBlockedPrompts = Array.from(blockedMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
 
     res.json({
-      topQuestions: sortMap(questionCounter).slice(0, 3),
-      topTopics: sortMap(topicCounter).slice(0, 3),
-      struggleTopics: sortMap(struggleCounter).slice(0, 2),
+      topQuestions,
+      topTopics,
+      struggleTopics,
+      recentBlockedPrompts,
       hintUsageStats: Object.entries(hintCounter).map(([element, count]) => ({
         element,
         count

@@ -1,4 +1,4 @@
-// src/pages/teacherData.jsx
+// src/pages/TeacherData.jsx
 import { useEffect, useState, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { doc, getDoc, setDoc } from "firebase/firestore";
@@ -9,6 +9,7 @@ const EMPTY_METRICS = {
   topQuestions: [],
   topTopics: [],
   struggleTopics: [],
+  recentBlockedPrompts: [],
   hintUsageStats: [],
   totalInteractions: 0,
   blockedAttemptsCount: 0
@@ -18,10 +19,33 @@ function normalizeMetrics(raw) {
   if (!raw || typeof raw !== "object") return EMPTY_METRICS;
 
   return {
-    topQuestions: Array.isArray(raw.topQuestions) ? raw.topQuestions : [],
-    topTopics: Array.isArray(raw.topTopics) ? raw.topTopics : [],
-    struggleTopics: Array.isArray(raw.struggleTopics) ? raw.struggleTopics : [],
-    hintUsageStats: Array.isArray(raw.hintUsageStats) ? raw.hintUsageStats : [],
+    topQuestions: Array.isArray(raw.topQuestions)
+      ? raw.topQuestions.map((item) =>
+          typeof item === "string"
+            ? { text: item, count: 1 }
+            : { text: item?.text || "", count: Number(item?.count) || 1 }
+        )
+      : [],
+    topTopics: Array.isArray(raw.topTopics)
+      ? raw.topTopics.map((item) =>
+          typeof item === "string"
+            ? { topic: item, count: 1 }
+            : { topic: item?.topic || "", count: Number(item?.count) || 1 }
+        )
+      : [],
+    struggleTopics: Array.isArray(raw.struggleTopics)
+      ? raw.struggleTopics.map((item) =>
+          typeof item === "string"
+            ? { topic: item, count: 1 }
+            : { topic: item?.topic || "", count: Number(item?.count) || 1 }
+        )
+      : [],
+    recentBlockedPrompts: Array.isArray(raw.recentBlockedPrompts)
+      ? raw.recentBlockedPrompts
+      : [],
+    hintUsageStats: Array.isArray(raw.hintUsageStats)
+      ? raw.hintUsageStats
+      : [],
     totalInteractions: Number(raw.totalInteractions) || 0,
     blockedAttemptsCount: Number(raw.blockedAttemptsCount) || 0
   };
@@ -31,6 +55,8 @@ export default function TeacherData() {
   const { classId } = useParams();
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncedFlash, setSyncedFlash] = useState(false);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
   const [metrics, setMetrics] = useState(EMPTY_METRICS);
@@ -64,11 +90,13 @@ export default function TeacherData() {
   }, [classId]);
 
   const fetchAnalytics = useCallback(
-    async (isBackgroundPoll = false) => {
+    async (mode = "initial") => {
       if (!classId) return;
 
-      if (!isBackgroundPoll) {
+      if (mode === "initial") {
         setLoading(true);
+      } else {
+        setRefreshing(true);
       }
       setError("");
 
@@ -87,13 +115,14 @@ export default function TeacherData() {
         const data = await response.json();
         setMetrics(normalizeMetrics(data));
         setLastUpdated(new Date());
+        setSyncedFlash(true);
+        setTimeout(() => setSyncedFlash(false), 1500);
       } catch (err) {
         console.error("Telemetry Compilation Exception:", err);
         setError("Could not load live telemetry for this class.");
       } finally {
-        if (!isBackgroundPoll) {
-          setLoading(false);
-        }
+        setLoading(false);
+        setRefreshing(false);
       }
     },
     [classId]
@@ -106,10 +135,10 @@ export default function TeacherData() {
     }
 
     setMetrics(EMPTY_METRICS);
-    fetchAnalytics(false);
+    fetchAnalytics("initial");
 
     const interval = setInterval(() => {
-      fetchAnalytics(true);
+      fetchAnalytics("poll");
     }, 15000);
 
     return () => clearInterval(interval);
@@ -135,23 +164,53 @@ export default function TeacherData() {
 
   return (
     <div style={styles.workspaceInner}>
-      <div style={styles.pageHeader}>
-        <h1 style={styles.pageTitle}>Analytics — {classId}</h1>
-        <p style={styles.pageSubtitle}>
-          Analytics for student interactions and AI usage.
-          {lastUpdated
-            ? ` • Updated ${lastUpdated.toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit"
-              })}`
-            : ""}
-        </p>
-        {error && (
-          <p style={{ ...styles.pageSubtitle, color: colors.statusBad, marginTop: "6px" }}>
-            {error}
+      <div
+        style={{
+          ...styles.pageHeader,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: "16px",
+          flexWrap: "wrap"
+        }}
+      >
+        <div>
+          <h1 style={styles.pageTitle}>Analytics — {classId}</h1>
+          <p style={styles.pageSubtitle}>
+            Live telemetry for student interactions and AI safety controls.
+            {lastUpdated
+              ? ` • Updated ${lastUpdated.toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit"
+                })}`
+              : ""}
+            {syncedFlash ? " • Synced" : ""}
           </p>
-        )}
+          {error && (
+            <p style={{ ...styles.pageSubtitle, color: colors.statusBad, marginTop: "6px" }}>
+              {error}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => fetchAnalytics("manual")}
+          disabled={refreshing}
+          style={{
+            background: colors.bgElevated || "#181a20",
+            color: colors.textPrimary || "#ffffff",
+            border: `1px solid ${colors.borderSubtle || "#2a2e39"}`,
+            borderRadius: "8px",
+            padding: "8px 14px",
+            fontSize: "13px",
+            fontWeight: "500",
+            cursor: refreshing ? "default" : "pointer"
+          }}
+        >
+          {refreshing ? "Refreshing..." : "Refresh Now"}
+        </button>
       </div>
 
       <div style={styles.statsRow}>
@@ -192,16 +251,28 @@ export default function TeacherData() {
       </div>
 
       <div style={styles.panelSection}>
-        <h2 style={styles.panelHeading}>Frequent Student Questions</h2>
+        <h2 style={styles.panelHeading}>Top Student Questions</h2>
         <div style={styles.panelCard}>
           {metrics.topQuestions.length === 0 ? (
             <p style={{ ...styles.pageSubtitle, color: colors.textMuted }}>
-              Insufficient message telemetry collected.
+              No recurring student questions logged yet.
             </p>
           ) : (
             metrics.topQuestions.map((q, i) => (
-              <div key={i} style={{ marginBottom: "8px" }}>
-                “{q}”
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginBottom: "8px"
+                }}
+              >
+                <span>“{q.text}”</span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                  {q.count} {q.count === 1 ? "ask" : "asks"}
+                </span>
               </div>
             ))
           )}
@@ -209,16 +280,58 @@ export default function TeacherData() {
       </div>
 
       <div style={styles.panelSection}>
-        <h2 style={styles.panelHeading}>High-Comprehension Subject Hubs</h2>
+        <h2 style={styles.panelHeading}>Blocked & Off-Topic Attempts</h2>
+        <div style={styles.panelCard}>
+          {metrics.recentBlockedPrompts.length === 0 ? (
+            <p style={{ ...styles.pageSubtitle, color: colors.statusGood }}>
+              No blocked or restricted prompts logged for this class.
+            </p>
+          ) : (
+            metrics.recentBlockedPrompts.map((b, i) => (
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginBottom: "8px",
+                  color: colors.statusBad
+                }}
+              >
+                <span>“{b.prompt}”</span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                  {b.count} {b.count === 1 ? "attempt" : "attempts"}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div style={styles.panelSection}>
+        <h2 style={styles.panelHeading}>Active Curriculum Topics</h2>
         <div style={styles.panelCard}>
           {metrics.topTopics.length === 0 ? (
             <p style={{ ...styles.pageSubtitle, color: colors.textMuted }}>
-              Insufficient concept logs processed.
+              No curriculum topics logged yet.
             </p>
           ) : (
             metrics.topTopics.map((t, i) => (
-              <div key={i} style={{ marginBottom: "8px" }}>
-                {t}
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginBottom: "8px"
+                }}
+              >
+                <span>{t.topic}</span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                  {t.count} {t.count === 1 ? "interaction" : "interactions"}
+                </span>
               </div>
             ))
           )}
@@ -226,19 +339,29 @@ export default function TeacherData() {
       </div>
 
       <div style={styles.panelSection}>
-        <h2 style={styles.panelHeading}>Identified Learning Gaps</h2>
+        <h2 style={styles.panelHeading}>Confusion & Struggle Signals</h2>
         <div style={styles.panelCard}>
           {metrics.struggleTopics.length === 0 ? (
             <p style={{ ...styles.pageSubtitle, color: colors.statusGood }}>
-              No learning bottlenecks detected.
+              No confusion or frustration signals detected.
             </p>
           ) : (
             metrics.struggleTopics.map((s, i) => (
               <div
                 key={i}
-                style={{ marginBottom: "8px", color: colors.statusBad }}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginBottom: "8px",
+                  color: colors.statusBad
+                }}
               >
-                {s}
+                <span>{s.topic}</span>
+                <span style={{ fontSize: "13px" }}>
+                  {s.count} {s.count === 1 ? "flag" : "flags"}
+                </span>
               </div>
             ))
           )}
