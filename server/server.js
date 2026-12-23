@@ -216,11 +216,17 @@ app.get("/teacher/data", async (req, res) => {
 
     const rawLogs = logsSnap.docs.map((doc) => doc.data());
 
-    const questionMap = new Map(); // normalizedKey -> { text, count }
-    const topicMap = new Map(); // topic -> count
-    const struggleMap = new Map(); // topic -> count
-    const blockedMap = new Map(); // label -> { prompt, topic, count }
-    const hintCounter = {};
+    const normalizeQuestionKey = (text = "") =>
+      String(text)
+        .trim()
+        .toLowerCase()
+        .replace(/[?.!]+$/g, "")
+        .replace(/\s+/g, " ");
+
+    const isCasualChatter = (text = "") =>
+      /^(hi+|hey+|hello+|yo+|sup|thanks?|thank you|ty|ok+|okay|cool|lol+|lmao+|idk|k|bye+)$/i.test(
+        text.trim()
+      );
 
     const isNoiseTopic = (t = "") => {
       const clean = String(t).trim().toLowerCase();
@@ -231,6 +237,12 @@ app.get("/teacher/data", async (req, res) => {
         clean === "blocked"
       );
     };
+
+    const questionMap = new Map();
+    const topicMap = new Map();
+    const struggleMap = new Map();
+    const blockedMap = new Map();
+    const hintCounter = {};
 
     let totalInteractions = rawLogs.length;
     let blockedAttemptsCount = 0;
@@ -257,13 +269,29 @@ app.get("/teacher/data", async (req, res) => {
         return;
       }
 
-      if (rawText.length > 1 && !isNoiseTopic(topic)) {
-        const qKey = rawText.toLowerCase();
-        const existingQ = questionMap.get(qKey);
+      const normalizedText = normalizeQuestionKey(rawText);
+      const isActualQuestion =
+        typeof log.isQuestion === "boolean"
+          ? log.isQuestion
+          : rawText.endsWith("?") ||
+            /^(who|what|when|where|why|how|can|could|would|should|is|are|do|does|did|explain|quiz|help|define|compare|solve)\b/i.test(
+              normalizedText
+            );
+
+      if (
+        isActualQuestion &&
+        !isCasualChatter(normalizedText) &&
+        normalizedText.length > 2 &&
+        !isNoiseTopic(topic)
+      ) {
+        const existingQ = questionMap.get(normalizedText);
         if (existingQ) {
           existingQ.count += 1;
+          if (rawText.endsWith("?") && !existingQ.text.endsWith("?")) {
+            existingQ.text = rawText;
+          }
         } else {
-          questionMap.set(qKey, { text: rawText, count: 1 });
+          questionMap.set(normalizedText, { text: rawText, count: 1 });
         }
       }
 
