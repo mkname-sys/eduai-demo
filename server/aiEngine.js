@@ -31,15 +31,6 @@ export function updateTTCSettings(newSettings) {
   ttcSettings = { ...ttcSettings, ...newSettings };
 }
 
-function inferSubjectFromClassId(classId = "") {
-  const id = String(classId || "").toLowerCase();
-  if (id.includes("science")) return "Science";
-  if (id.includes("math")) return "Math";
-  if (id.includes("digital_imaging") || id.includes("imaging")) return "Digital Imaging";
-  if (id.includes("history")) return "History";
-  return "this class";
-}
-
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
  * related to any teacher-blocked topic (e.g., "product of 2 and 2" when "math" is blocked).
@@ -177,18 +168,79 @@ function detectStudentState(message) {
   return "normal";
 }
 
-function buildPrompt(
-  message,
-  topic,
-  continuation,
-  memory,
-  runtimeSettings,
-  classSubject = "this class"
-) {
+async function classifyStudentMessage(message, topic = "") {
+  const clean = String(message || "").trim();
+  if (!clean) {
+    return { isQuestion: false, isStruggling: false };
+  }
+
+  const fallbackIsQuestion =
+    clean.endsWith("?") ||
+    /^(who|what|when|where|why|how|can|could|would|should|is|are|do|does|did|explain|quiz|help|define|compare|solve)\b/i.test(
+      clean
+    );
+
+  const fallbackIsStruggling =
+    /\b(confused|confusing|lost|stuck|idk|don't understand|do not understand|explain again|makes no sense|frustrated)\b/i.test(
+      clean
+    );
+
+  try {
+    const completion = await ai.chat.completions.create({
+      model: "meta-llama/llama-3.1-8b-instruct",
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You classify student chat messages for a classroom analytics dashboard. Reply ONLY with valid JSON: {\"isQuestion\": boolean, \"isStruggling\": boolean}. " +
+            "Set isQuestion=true only if the student is asking a question, seeking an explanation/help/practice, or requesting learning guidance (NOT casual greetings like 'hi'/'hey', acknowledgements like 'ok'/'thanks', or random filler). " +
+            "Set isStruggling=true only if the student expresses confusion, being stuck, or frustration."
+        },
+        {
+          role: "user",
+          content: `Topic context: ${topic || "none"}\nMessage: ${clean}`
+        }
+      ]
+    });
+
+    let raw = (completion.choices?.[0]?.message?.content || "").trim();
+    if (raw.startsWith("```json")) {
+      raw = raw.replace(/^```json/, "").replace(/```$/, "").trim();
+    } else if (raw.startsWith("```")) {
+      raw = raw.replace(/^```/, "").replace(/```$/, "").trim();
+    }
+
+    const firstBrace = raw.indexOf("{");
+    const lastBrace = raw.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace !== -1) {
+      const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+      return {
+        isQuestion:
+          typeof parsed.isQuestion === "boolean"
+            ? parsed.isQuestion
+            : fallbackIsQuestion,
+        isStruggling:
+          typeof parsed.isStruggling === "boolean"
+            ? parsed.isStruggling
+            : fallbackIsStruggling
+      };
+    }
+  } catch (err) {
+    console.error("Message classification fallback:", err);
+  }
+
+  return {
+    isQuestion: fallbackIsQuestion,
+    isStruggling: fallbackIsStruggling
+  };
+}
+
+function buildPrompt(message, topic, continuation, memory, runtimeSettings) {
   const studentState = detectStudentState(message);
 
   let style = `
-You are EDUAI, an adaptive educational assistant for ${classSubject}.
+You are EDUAI, an adaptive educational assistant.
 
 IMPORTANT:
 The classroom settings below are mandatory.
@@ -196,7 +248,6 @@ You must follow them even if they conflict with your default behavior.
 
 Current Classroom Settings:
 
-- Active Class Subject: ${classSubject}
 - Tone: ${runtimeSettings.tone}
 - Strictness: ${runtimeSettings.strictness}
 - Teaching Style: ${runtimeSettings.teachingStyle}
@@ -208,7 +259,7 @@ Current Classroom Settings:
 BLOCKED TOPICS (MANDATORY — NEVER DISCUSS, SOLVE, OR ANSWER):
 ${runtimeSettings.blockedTopics.map((t) => `- ${t}`).join("\n")}
 
-Before answering, check if the student's question falls under ANY blocked topic above—including synonyms, subtopics, math operations (such as "product" meaning multiplication or percentages/ratios), related people, or events. If it does, do NOT answer or solve it; politely refuse in 1-2 short sentences and redirect the student back to ${classSubject} (never suggest a different blocked subject).
+Before answering, check if the student's question falls under ANY blocked topic above—including synonyms, subtopics, math operations (such as "product" meaning multiplication or percentages/ratios), related people, or events. If it does, do NOT answer or solve it; politely refuse in 1-2 short sentences and redirect to allowed schoolwork.
 `;
   }
 
@@ -372,11 +423,8 @@ export async function handleStudentMessage(
   studentId,
   classSettings = {},
   classId = "global-hub",
-  lastContext = {},
-  classSubject = null
+  lastContext = {}
 ) {
-  const resolvedSubject =
-    classSubject || classSettings?.subject || inferSubjectFromClassId(classId);
   const globalMemory = await getGlobalMemory();
   const persistentMemory = await getStudentMemory(studentId);
 
@@ -521,6 +569,7 @@ Ask me anything — let's learn together!
           topic: memory.topic || "Blocked Topic",
           mode: "blocked",
           status: "blocked",
+          isQuestion: false,
           studentState: detectStudentState(message),
           timestamp: new Date().toISOString()
         });
@@ -553,6 +602,7 @@ Ask me anything — let's learn together!
           topic: semanticBlock.matchedTopic || "Blocked Topic",
           mode: "blocked",
           status: "blocked",
+          isQuestion: false,
           studentState: detectStudentState(message),
           timestamp: new Date().toISOString()
         });
@@ -582,8 +632,7 @@ Ask me anything — let's learn together!
     topic,
     continuation,
     memory,
-    runtimeSettings,
-    resolvedSubject
+    runtimeSettings
   );
 
   let aiResponse = "";
@@ -610,6 +659,11 @@ Ask me anything — let's learn together!
       "I couldn't reach the AI tutor properly just now. Try asking again in a moment.";
   }
 
+  const classification = await classifyStudentMessage(message, topic);
+  const computedStudentState = classification.isStruggling
+    ? "confused"
+    : detectStudentState(message);
+
   memory.topic = topic;
   memory.lastUserMessage = message;
   memory.lastAiMessage = aiResponse;
@@ -620,7 +674,8 @@ Ask me anything — let's learn together!
         message,
         topic: topic || "General Study Guidance",
         mode: continuation ? "continuation" : "tutor",
-        studentState: detectStudentState(message),
+        isQuestion: classification.isQuestion,
+        studentState: computedStudentState,
         timestamp: new Date().toISOString()
       });
     } catch (err) {
