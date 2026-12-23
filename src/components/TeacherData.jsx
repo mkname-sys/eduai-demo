@@ -1,86 +1,124 @@
-import { useEffect, useState } from "react";
+// src/pages/teacherData.jsx
+import { useEffect, useState, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { appStyles as styles, colors } from "../styles/appStyles";
 
+const EMPTY_METRICS = {
+  topQuestions: [],
+  topTopics: [],
+  struggleTopics: [],
+  hintUsageStats: [],
+  totalInteractions: 0,
+  blockedAttemptsCount: 0
+};
+
+function normalizeMetrics(raw) {
+  if (!raw || typeof raw !== "object") return EMPTY_METRICS;
+
+  return {
+    topQuestions: Array.isArray(raw.topQuestions) ? raw.topQuestions : [],
+    topTopics: Array.isArray(raw.topTopics) ? raw.topTopics : [],
+    struggleTopics: Array.isArray(raw.struggleTopics) ? raw.struggleTopics : [],
+    hintUsageStats: Array.isArray(raw.hintUsageStats) ? raw.hintUsageStats : [],
+    totalInteractions: Number(raw.totalInteractions) || 0,
+    blockedAttemptsCount: Number(raw.blockedAttemptsCount) || 0
+  };
+}
+
 export default function TeacherData() {
   const { classId } = useParams();
 
   const [loading, setLoading] = useState(true);
-  const [metrics, setMetrics] = useState({
-    topQuestions: [],
-    topTopics: [],
-    struggleTopics: [],
-    hintUsageStats: [],
-    totalInteractions: 0,
-    blockedAttemptsCount: 0
-  });
+  const [error, setError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [metrics, setMetrics] = useState(EMPTY_METRICS);
 
   useEffect(() => {
+    let active = true;
+
     async function greetIfFirstTime() {
       if (!classId) return;
 
-      const memRef = doc(db, "classes", classId);
-      const memSnap = await getDoc(memRef);
+      try {
+        const memRef = doc(db, "classes", classId);
+        const memSnap = await getDoc(memRef);
 
-      if (!memSnap.exists() || !memSnap.data().firstTimeTeacherDataPanel) {
-        await setDoc(
-          memRef,
-          { firstTimeTeacherDataPanel: true },
-          { merge: true }
-        );
-
-        alert(
-          `Welcome to the EDUAI Data Panel for class "${classId}"!\n\nThis dashboard analyzes student activity logs and converts them into actionable insights for this specific class.`
-        );
+        if (active && (!memSnap.exists() || !memSnap.data()?.firstTimeTeacherDataPanel)) {
+          await setDoc(
+            memRef,
+            { firstTimeTeacherDataPanel: true },
+            { merge: true }
+          );
+        }
+      } catch (err) {
+        console.error("First-time data panel flag error:", err);
       }
     }
 
     greetIfFirstTime();
+    return () => {
+      active = false;
+    };
   }, [classId]);
 
-  useEffect(() => {
-    let interval;
+  const fetchAnalytics = useCallback(
+    async (isBackgroundPoll = false) => {
+      if (!classId) return;
 
-    async function fetchAnalytics() {
+      if (!isBackgroundPoll) {
+        setLoading(true);
+      }
+      setError("");
+
       try {
-        if (!classId) return;
-
         const response = await fetch(
-          `https://eduai-api-iifp.onrender.com/teacher/data?classId=${classId}`
+          `https://eduai-api-iifp.onrender.com/teacher/data?classId=${encodeURIComponent(
+            classId
+          )}`,
+          { cache: "no-store" }
         );
 
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
         const data = await response.json();
-        setMetrics(data);
+        setMetrics(normalizeMetrics(data));
+        setLastUpdated(new Date());
       } catch (err) {
         console.error("Telemetry Compilation Exception:", err);
+        setError("Could not load live telemetry for this class.");
       } finally {
-        setLoading(false);
+        if (!isBackgroundPoll) {
+          setLoading(false);
+        }
       }
+    },
+    [classId]
+  );
+
+  useEffect(() => {
+    if (!classId) {
+      setLoading(false);
+      return;
     }
 
-    fetchAnalytics();
+    setMetrics(EMPTY_METRICS);
+    fetchAnalytics(false);
 
-    interval = setInterval(fetchAnalytics, 15000);
+    const interval = setInterval(() => {
+      fetchAnalytics(true);
+    }, 15000);
 
     return () => clearInterval(interval);
-  }, [classId]);
+  }, [classId, fetchAnalytics]);
 
   if (!classId) {
     return (
       <div style={styles.workspaceInner}>
         <p style={styles.pageSubtitle}>Invalid class route.</p>
-      </div>
-    );
-  }
-
-  if (loading && metrics.totalInteractions === 0) {
-    return (
-      <div style={styles.workspaceInner}>
-        <p style={styles.pageSubtitle}>
-          Backend offline — analytics cannot load.
-        </p>
       </div>
     );
   }
@@ -101,7 +139,19 @@ export default function TeacherData() {
         <h1 style={styles.pageTitle}>Analytics — {classId}</h1>
         <p style={styles.pageSubtitle}>
           Analytics for student interactions and AI usage.
+          {lastUpdated
+            ? ` • Updated ${lastUpdated.toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit"
+              })}`
+            : ""}
         </p>
+        {error && (
+          <p style={{ ...styles.pageSubtitle, color: colors.statusBad, marginTop: "6px" }}>
+            {error}
+          </p>
+        )}
       </div>
 
       <div style={styles.statsRow}>
@@ -231,7 +281,7 @@ export default function TeacherData() {
                     style={{
                       height: "8px",
                       backgroundColor: colors.accentPrimary,
-                      width: `${Math.min(h.count * 2, 100)}%`,
+                      width: `${Math.min((Number(h.count) || 0) * 2, 100)}%`,
                       borderRadius: "9999px"
                     }}
                   />
