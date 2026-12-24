@@ -1,3 +1,4 @@
+// TeacherContentChat.jsx
 import { useState, useRef, useEffect } from "react";
 import { useParams, useLocation } from "react-router-dom";
 import { appStyles as styles, colors, spacing, typography } from "../styles/appStyles";
@@ -28,6 +29,12 @@ function extractDocumentTitle(html, fallback = "Untitled Draft") {
   return fallback;
 }
 
+function formatVersionLabel(ver, idx) {
+  const raw = (ver?.prompt || ver?.label || "").trim();
+  if (!raw) return `Draft ${idx + 1}`;
+  return raw.length > 26 ? `${raw.slice(0, 26).trim()}…` : raw;
+}
+
 function createEmptyTab(index = 1) {
   return {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -37,6 +44,17 @@ function createEmptyTab(index = 1) {
     isOpen: true,
     updatedAt: Date.now()
   };
+}
+
+function getNextTabNumber(openTabs) {
+  const used = new Set();
+  openTabs.forEach((t) => {
+    const match = (t.title || "").match(/^New Tab (\d+)$/);
+    if (match) used.add(Number(match[1]));
+  });
+  let n = 1;
+  while (used.has(n)) n += 1;
+  return n;
 }
 
 export default function TeacherContentChat() {
@@ -52,7 +70,7 @@ export default function TeacherContentChat() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((t) => {
+          const normalized = parsed.map((t) => {
             const migratedVersions = Array.isArray(t.versions)
               ? t.versions
               : Array.isArray(t.turns)
@@ -60,7 +78,7 @@ export default function TeacherContentChat() {
                   .filter((turn) => turn.html)
                   .map((turn, idx) => ({
                     id: turn.id || `ver-${idx}`,
-                    title: extractDocumentTitle(turn.html, t.title || `v${idx + 1}`),
+                    title: extractDocumentTitle(turn.html, t.title || `Draft ${idx + 1}`),
                     prompt: turn.prompt || "",
                     html: turn.html,
                     status: turn.status || "done"
@@ -72,14 +90,19 @@ export default function TeacherContentChat() {
               title: t.title || "Untitled Draft",
               versions: migratedVersions,
               activeVersionIndex:
-                typeof t.activeVersionIndex === "number" &&
-                t.activeVersionIndex >= 0
+                migratedVersions.length === 0
+                  ? -1
+                  : typeof t.activeVersionIndex === "number" &&
+                    t.activeVersionIndex >= 0
                   ? Math.min(t.activeVersionIndex, migratedVersions.length - 1)
                   : migratedVersions.length - 1,
               isOpen: t.isOpen !== false,
               updatedAt: t.updatedAt || Date.now()
             };
           });
+
+          const hasOpen = normalized.some((t) => t.isOpen);
+          return hasOpen ? normalized : [createEmptyTab(1)];
         }
       }
     } catch {
@@ -106,6 +129,7 @@ export default function TeacherContentChat() {
 
   const viewBoxRef = useRef(null);
   const menuContainerRef = useRef(null);
+  const composerInputRef = useRef(null);
 
   const openTabs = tabs.filter((t) => t.isOpen);
   const activeTab =
@@ -127,22 +151,21 @@ export default function TeacherContentChat() {
     setTabs((prev) => {
       const targetExists = prev.some((t) => t.id === reopenTabId);
       if (!targetExists) return prev;
-      return prev.map((t) =>
-        t.id === reopenTabId
-          ? {
-              ...t,
-              isOpen: true,
-              activeVersionIndex:
-                typeof t.activeVersionIndex === "number" &&
-                t.activeVersionIndex >= 0
-                  ? Math.min(
-                      t.activeVersionIndex,
-                      Math.max(0, (t.versions?.length || 1) - 1)
-                    )
-                  : Math.max(0, (t.versions?.length || 1) - 1)
-            }
-          : t
-      );
+      return prev.map((t) => {
+        if (t.id !== reopenTabId) return t;
+        const len = t.versions?.length || 0;
+        const nextIdx =
+          len === 0
+            ? -1
+            : typeof t.activeVersionIndex === "number" && t.activeVersionIndex >= 0
+            ? Math.min(t.activeVersionIndex, len - 1)
+            : len - 1;
+        return {
+          ...t,
+          isOpen: true,
+          activeVersionIndex: nextIdx
+        };
+      });
     });
     setActiveTabId(reopenTabId);
   }, [location.state?.reopenTabId, location.state?.reopenedAt]);
@@ -157,7 +180,7 @@ export default function TeacherContentChat() {
         const openRemaining = filtered.filter((t) => t.isOpen);
 
         if (openRemaining.length === 0) {
-          const fresh = createEmptyTab(filtered.length + 1);
+          const fresh = createEmptyTab(1);
           setActiveTabId(fresh.id);
           return [...filtered, fresh];
         }
@@ -226,9 +249,12 @@ export default function TeacherContentChat() {
   }, []);
 
   function handleNewTab() {
-    const nextTab = createEmptyTab(tabs.length + 1);
-    setTabs((prev) => [...prev, nextTab]);
-    setActiveTabId(nextTab.id);
+    setTabs((prev) => {
+      const currentOpen = prev.filter((t) => t.isOpen);
+      const nextTab = createEmptyTab(getNextTabNumber(currentOpen));
+      setActiveTabId(nextTab.id);
+      return [...prev, nextTab];
+    });
     setMenuOpen(false);
   }
 
@@ -240,19 +266,23 @@ export default function TeacherContentChat() {
       const updated = prev.map((t) =>
         t.id === tabId ? { ...t, isOpen: false } : t
       );
-      const remainingOpen = updated.filter((t) => t.isOpen);
+      // Drop closed empty tabs so localStorage never fills up with blank "New Tab" entries
+      const cleaned = updated.filter(
+        (t) => t.isOpen || (Array.isArray(t.versions) && t.versions.length > 0)
+      );
+      const remainingOpen = cleaned.filter((t) => t.isOpen);
 
       if (remainingOpen.length === 0) {
-        const fresh = createEmptyTab(updated.length + 1);
+        const fresh = createEmptyTab(1);
         setActiveTabId(fresh.id);
-        return [...updated, fresh];
+        return [...cleaned, fresh];
       }
 
       if (activeTab?.id === tabId) {
         setActiveTabId(remainingOpen[remainingOpen.length - 1].id);
       }
 
-      return updated;
+      return cleaned;
     });
   }
 
@@ -274,6 +304,35 @@ export default function TeacherContentChat() {
     }
   }
 
+  function handleAddVersionSlot() {
+    if (!activeTab || isLoading) return;
+    const baseHtml = activeVersion?.html || "";
+    const newVerId = `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const draftVersion = {
+      id: newVerId,
+      title: activeTab.title,
+      prompt: "",
+      html: baseHtml,
+      status: "done"
+    };
+
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeTab.id) return t;
+        const nextVersions = [...t.versions, draftVersion];
+        return {
+          ...t,
+          versions: nextVersions,
+          activeVersionIndex: nextVersions.length - 1,
+          updatedAt: Date.now()
+        };
+      })
+    );
+
+    setInput("");
+    setTimeout(() => composerInputRef.current?.focus(), 0);
+  }
+
   function handleDeleteVersion(e, versionIndex) {
     e.stopPropagation();
     if (!activeTab) return;
@@ -293,20 +352,24 @@ export default function TeacherContentChat() {
           };
         }
 
-        let nextActiveIdx = t.activeVersionIndex;
-        if (versionIndex < t.activeVersionIndex) {
-          nextActiveIdx = t.activeVersionIndex - 1;
-        } else if (versionIndex === t.activeVersionIndex) {
-          nextActiveIdx = Math.min(versionIndex, nextVersions.length - 1);
-        } else {
-          nextActiveIdx = Math.min(nextActiveIdx, nextVersions.length - 1);
+        // If 1 version remains, clamp directly to index 0 so it cleanly becomes the active version
+        let nextActiveIdx = 0;
+        if (nextVersions.length > 1) {
+          if (versionIndex < t.activeVersionIndex) {
+            nextActiveIdx = t.activeVersionIndex - 1;
+          } else if (versionIndex === t.activeVersionIndex) {
+            nextActiveIdx = Math.min(versionIndex, nextVersions.length - 1);
+          } else {
+            nextActiveIdx = Math.min(t.activeVersionIndex, nextVersions.length - 1);
+          }
         }
 
+        const chosenVersion = nextVersions[nextActiveIdx];
         return {
           ...t,
           versions: nextVersions,
           activeVersionIndex: nextActiveIdx,
-          title: nextVersions[nextActiveIdx]?.title || t.title,
+          title: chosenVersion?.title || extractDocumentTitle(chosenVersion?.html, t.title),
           updatedAt: Date.now()
         };
       })
@@ -326,13 +389,17 @@ export default function TeacherContentChat() {
 
     let targetTab = activeTab;
     if (!targetTab) {
-      targetTab = createEmptyTab(tabs.length + 1);
+      targetTab = createEmptyTab(1);
       setTabs((prev) => [...prev, targetTab]);
       setActiveTabId(targetTab.id);
     }
 
     const targetTabId = targetTab.id;
-    const versionId = `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const isReplacingEmptyDraftSlot =
+      activeVersion && !activeVersion.prompt && Boolean(activeVersion.html);
+    const versionId = isReplacingEmptyDraftSlot
+      ? activeVersion.id
+      : `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const baseHtml = activeVersion?.html || "";
 
     const historyPayload = [];
@@ -353,6 +420,16 @@ export default function TeacherContentChat() {
     setTabs((prev) =>
       prev.map((t) => {
         if (t.id !== targetTabId) return t;
+        if (isReplacingEmptyDraftSlot) {
+          const updatedVersions = t.versions.map((v) =>
+            v.id === versionId ? pendingVersion : v
+          );
+          return {
+            ...t,
+            versions: updatedVersions,
+            updatedAt: Date.now()
+          };
+        }
         const nextVersions = [...t.versions, pendingVersion];
         return {
           ...t,
@@ -404,11 +481,13 @@ export default function TeacherContentChat() {
               : v
           );
 
+          const activeIdx = updatedVersions.findIndex((v) => v.id === versionId);
+
           return {
             ...t,
             title: newTitle,
             versions: updatedVersions,
-            activeVersionIndex: updatedVersions.length - 1,
+            activeVersionIndex: activeIdx >= 0 ? activeIdx : updatedVersions.length - 1,
             updatedAt: Date.now()
           };
         })
@@ -780,7 +859,7 @@ export default function TeacherContentChat() {
         )}
       </div>
 
-      {/* Version Strip (v1, v2, v3... with Highlight and Delete) */}
+      {/* Prompt-Labeled Version Strip + Add Version Button */}
       {versions.length > 0 && (
         <div
           className="eduai-no-print"
@@ -795,9 +874,11 @@ export default function TeacherContentChat() {
         >
           {versions.map((ver, idx) => {
             const isSelected = idx === activeTab.activeVersionIndex;
+            const labelText = formatVersionLabel(ver, idx);
             return (
               <div
                 key={ver.id}
+                title={ver.prompt || labelText}
                 onClick={() => handleSelectVersion(idx)}
                 style={{
                   display: "inline-flex",
@@ -809,16 +890,25 @@ export default function TeacherContentChat() {
                     isSelected ? "#60a5fa" : colors.borderSubtle
                   }`,
                   borderRadius: spacing.radiusPill,
-                  padding: "3px 9px",
+                  padding: "3px 10px",
                   fontSize: "12px",
                   fontWeight: isSelected ? 600 : 400,
-                  cursor: "pointer"
+                  cursor: "pointer",
+                  maxWidth: "220px"
                 }}
               >
-                <span>v{idx + 1}</span>
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap"
+                  }}
+                >
+                  {labelText}
+                </span>
                 <button
                   type="button"
-                  aria-label={`Delete v${idx + 1}`}
+                  aria-label={`Delete version ${labelText}`}
                   onClick={(e) => handleDeleteVersion(e, idx)}
                   style={{
                     background: "transparent",
@@ -828,7 +918,8 @@ export default function TeacherContentChat() {
                     cursor: "pointer",
                     padding: 0,
                     fontSize: "13px",
-                    lineHeight: 1
+                    lineHeight: 1,
+                    flexShrink: 0
                   }}
                 >
                   ×
@@ -836,6 +927,30 @@ export default function TeacherContentChat() {
               </div>
             );
           })}
+
+          <button
+            type="button"
+            onClick={handleAddVersionSlot}
+            disabled={isLoading}
+            aria-label="Add version"
+            title="Add new version"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              height: "24px",
+              padding: "0 8px",
+              borderRadius: spacing.radiusPill,
+              backgroundColor: "transparent",
+              border: `1px dashed ${colors.borderSubtle}`,
+              color: colors.textSecondary,
+              cursor: isLoading ? "not-allowed" : "pointer",
+              fontSize: "13px",
+              lineHeight: 1
+            }}
+          >
+            +
+          </button>
         </div>
       )}
 
@@ -934,6 +1049,7 @@ export default function TeacherContentChat() {
       {/* Bottom Composer */}
       <div className="eduai-no-print" style={styles.composerBox}>
         <input
+          ref={composerInputRef}
           style={styles.inputField}
           value={input}
           onChange={(e) => setInput(e.target.value)}

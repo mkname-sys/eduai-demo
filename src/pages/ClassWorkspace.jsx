@@ -118,6 +118,7 @@ export default function ClassWorkspace() {
     navigate(`/teacher/class/${nextClassId}${currentTab}`);
   };
 
+  // Always jumps straight to Content Studio regardless of whether user is on /control or /data
   const handleOpenChatSession = (session) => {
     navigate(`/teacher/class/${activeClassId}/content`, {
       state: { reopenTabId: session.id, reopenedAt: Date.now() }
