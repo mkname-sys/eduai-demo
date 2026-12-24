@@ -1,5 +1,5 @@
 // ClassWorkspace.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Outlet, useParams, Link, useLocation, useNavigate } from "react-router-dom";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
@@ -11,17 +11,66 @@ const FALLBACK_DEMO_CLASSES = [
   { id: "period3_digital_imaging", name: "Digital Imaging - Period 3" }
 ];
 
+function readSavedChatSessions(classId) {
+  const storageKey = `eduai_content_tabs_${classId || "default"}`;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .filter(
+        (t) =>
+          t &&
+          (t.title || (Array.isArray(t.versions) && t.versions.length > 0))
+      )
+      .map((t) => {
+        const versionsCount = Array.isArray(t.versions) ? t.versions.length : 0;
+        const firstPrompt =
+          Array.isArray(t.versions) && t.versions[0]?.prompt
+            ? t.versions[0].prompt
+            : "";
+        return {
+          id: t.id,
+          title: t.title || firstPrompt || "Untitled Draft",
+          versionsCount,
+          updatedAt: t.updatedAt || 0
+        };
+      })
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
 export default function ClassWorkspace() {
   const { classId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [classOptions, setClassOptions] = useState(FALLBACK_DEMO_CLASSES);
+  const [recentChats, setRecentChats] = useState([]);
 
   const activeClassId = classId || FALLBACK_DEMO_CLASSES[0].id;
+  const activeReopenTabId = location.state?.reopenTabId || null;
 
   const tabSuffixMatch = location.pathname.match(/\/(content|control|data)(?:\/.*)?$/);
   const currentTab = tabSuffixMatch ? `/${tabSuffixMatch[1]}` : "/control";
+
+  const refreshRecentChats = useCallback(() => {
+    setRecentChats(readSavedChatSessions(activeClassId));
+  }, [activeClassId]);
+
+  useEffect(() => {
+    refreshRecentChats();
+    window.addEventListener("eduai-tabs-updated", refreshRecentChats);
+    window.addEventListener("storage", refreshRecentChats);
+    return () => {
+      window.removeEventListener("eduai-tabs-updated", refreshRecentChats);
+      window.removeEventListener("storage", refreshRecentChats);
+    };
+  }, [refreshRecentChats]);
 
   useEffect(() => {
     let active = true;
@@ -33,12 +82,10 @@ export default function ClassWorkspace() {
 
         const mapById = new Map();
 
-        // Seed all 3 demo classes first so they always appear
         for (const item of FALLBACK_DEMO_CLASSES) {
           mapById.set(item.id, item);
         }
 
-        // Merge real Firestore class documents without duplicates
         snap.docs.forEach((docSnap) => {
           const data = docSnap.data() || {};
           mapById.set(docSnap.id, {
@@ -47,7 +94,6 @@ export default function ClassWorkspace() {
           });
         });
 
-        // Ensure current route classId is always selectable
         if (activeClassId && !mapById.has(activeClassId)) {
           mapById.set(activeClassId, {
             id: activeClassId,
@@ -79,6 +125,39 @@ export default function ClassWorkspace() {
     navigate(`/teacher/class/${nextClassId}${currentTab}`);
   };
 
+  // Always jumps straight to Content Studio regardless of whether user is on /control or /data
+  const handleOpenChatSession = (session) => {
+    navigate(`/teacher/class/${activeClassId}/content`, {
+      state: { reopenTabId: session.id, reopenedAt: Date.now() }
+    });
+  };
+
+  const handleDeleteChatSession = (e, sessionId) => {
+    e.stopPropagation();
+    const storageKey = `eduai_content_tabs_${activeClassId || "default"}`;
+
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      const remaining = Array.isArray(parsed)
+        ? parsed.filter((t) => t.id !== sessionId)
+        : [];
+
+      localStorage.setItem(storageKey, JSON.stringify(remaining));
+      window.dispatchEvent(
+        new CustomEvent("eduai-tab-deleted", { detail: { deletedTabId: sessionId } })
+      );
+      window.dispatchEvent(new Event("eduai-tabs-updated"));
+      setRecentChats(readSavedChatSessions(activeClassId));
+    } catch {
+      // ignore storage write errors
+    }
+
+    if (activeReopenTabId === sessionId) {
+      navigate(`/teacher/class/${activeClassId}/content`, { replace: true, state: {} });
+    }
+  };
+
   const navItems = [
     {
       label: "Content Studio",
@@ -95,12 +174,6 @@ export default function ClassWorkspace() {
       to: `/teacher/class/${activeClassId}/data`,
       match: "/data"
     }
-  ];
-
-  const recentWork = [
-    "Photosynthesis Quiz",
-    "Cell Worksheet",
-    "Biology Notes"
   ];
 
   return (
@@ -168,16 +241,93 @@ export default function ClassWorkspace() {
         </nav>
 
         <div style={styles.historySection}>
-          <div style={styles.sectionLabel}>Recent Work</div>
-          {recentWork.map((title) => (
+          <div style={styles.sectionLabel}>Recent Chats</div>
+          {recentChats.length === 0 ? (
             <div
-              key={title}
-              style={styles.historyItem}
-              onClick={() => {}}
+              style={{
+                ...styles.historyItem,
+                color: colors.textMuted,
+                cursor: "default"
+              }}
             >
-              {title}
+              No saved chats yet
             </div>
-          ))}
+          ) : (
+            recentChats.map((session) => {
+              const isSelected = activeReopenTabId === session.id;
+              return (
+                <div
+                  key={session.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenChatSession(session)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleOpenChatSession(session);
+                    }
+                  }}
+                  style={{
+                    ...styles.historyItem,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    ...(isSelected ? styles.navItemActive : {}),
+                    color: isSelected ? colors.textPrimary : colors.textSecondary
+                  }}
+                >
+                  <span
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      flex: 1
+                    }}
+                  >
+                    {session.title}
+                  </span>
+
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexShrink: 0
+                    }}
+                  >
+                    {session.versionsCount > 0 && (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          color: colors.textMuted
+                        }}
+                      >
+                        v{session.versionsCount}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Delete ${session.title}`}
+                      onClick={(e) => handleDeleteChatSession(e, session.id)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: colors.textMuted,
+                        cursor: "pointer",
+                        padding: "0 2px",
+                        fontSize: "14px",
+                        lineHeight: 1
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              );
+            })
+          )}
         </div>
       </aside>
 

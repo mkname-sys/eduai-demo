@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 import { appStyles as styles, colors, spacing, typography } from "../styles/appStyles";
 
 const SUGGESTED_PROMPTS = [
@@ -41,6 +41,7 @@ function createEmptyTab(index = 1) {
 
 export default function TeacherContentChat() {
   const { classId } = useParams();
+  const location = useLocation();
   const storageKey = `eduai_content_tabs_${classId || "default"}`;
 
   const [settings, setSettings] = useState(null);
@@ -118,6 +119,60 @@ export default function TeacherContentChat() {
     versions[activeTab.activeVersionIndex]
       ? versions[activeTab.activeVersionIndex]
       : null;
+
+  useEffect(() => {
+    const reopenTabId = location.state?.reopenTabId;
+    if (!reopenTabId) return;
+
+    setTabs((prev) => {
+      const targetExists = prev.some((t) => t.id === reopenTabId);
+      if (!targetExists) return prev;
+      return prev.map((t) =>
+        t.id === reopenTabId
+          ? {
+              ...t,
+              isOpen: true,
+              activeVersionIndex:
+                typeof t.activeVersionIndex === "number" &&
+                t.activeVersionIndex >= 0
+                  ? Math.min(
+                      t.activeVersionIndex,
+                      Math.max(0, (t.versions?.length || 1) - 1)
+                    )
+                  : Math.max(0, (t.versions?.length || 1) - 1)
+            }
+          : t
+      );
+    });
+    setActiveTabId(reopenTabId);
+  }, [location.state?.reopenTabId, location.state?.reopenedAt]);
+
+  useEffect(() => {
+    function handleExternalDelete(event) {
+      const deletedTabId = event?.detail?.deletedTabId;
+      if (!deletedTabId) return;
+
+      setTabs((prev) => {
+        const filtered = prev.filter((t) => t.id !== deletedTabId);
+        const openRemaining = filtered.filter((t) => t.isOpen);
+
+        if (openRemaining.length === 0) {
+          const fresh = createEmptyTab(filtered.length + 1);
+          setActiveTabId(fresh.id);
+          return [...filtered, fresh];
+        }
+
+        if (activeTabId === deletedTabId) {
+          setActiveTabId(openRemaining[openRemaining.length - 1].id);
+        }
+
+        return filtered;
+      });
+    }
+
+    window.addEventListener("eduai-tab-deleted", handleExternalDelete);
+    return () => window.removeEventListener("eduai-tab-deleted", handleExternalDelete);
+  }, [activeTabId]);
 
   useEffect(() => {
     if (!activeTab && openTabs.length > 0) {
