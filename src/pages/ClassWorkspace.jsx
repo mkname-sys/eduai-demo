@@ -20,17 +20,10 @@ function readSavedChatSessions(classId) {
     if (!Array.isArray(parsed)) return [];
 
     return parsed
-      .filter(
-        (t) =>
-          t &&
-          (t.title || (Array.isArray(t.versions) && t.versions.length > 0))
-      )
+      .filter((t) => t && Array.isArray(t.versions) && t.versions.length > 0)
       .map((t) => {
-        const versionsCount = Array.isArray(t.versions) ? t.versions.length : 0;
-        const firstPrompt =
-          Array.isArray(t.versions) && t.versions[0]?.prompt
-            ? t.versions[0].prompt
-            : "";
+        const versionsCount = t.versions.length;
+        const firstPrompt = t.versions[0]?.prompt || "";
         return {
           id: t.id,
           title: t.title || firstPrompt || "Untitled Draft",
@@ -125,7 +118,6 @@ export default function ClassWorkspace() {
     navigate(`/teacher/class/${nextClassId}${currentTab}`);
   };
 
-  // Always jumps straight to Content Studio regardless of whether user is on /control or /data
   const handleOpenChatSession = (session) => {
     navigate(`/teacher/class/${activeClassId}/content`, {
       state: { reopenTabId: session.id, reopenedAt: Date.now() }
@@ -154,7 +146,10 @@ export default function ClassWorkspace() {
     }
 
     if (activeReopenTabId === sessionId) {
-      navigate(`/teacher/class/${activeClassId}/content`, { replace: true, state: {} });
+      navigate(`/teacher/class/${activeClassId}/content`, {
+        replace: true,
+        state: {}
+      });
     }
   };
 
@@ -304,7 +299,7 @@ export default function ClassWorkspace() {
                           color: colors.textMuted
                         }}
                       >
-                        v{session.versionsCount}
+                        {session.versionsCount}
                       </span>
                     )}
                     <button
