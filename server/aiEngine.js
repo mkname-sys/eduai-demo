@@ -84,20 +84,11 @@ Output ONLY raw JSON:
       ]
     });
 
-    let raw = (completion.choices?.[0]?.message?.content || "").trim();
-    if (raw.startsWith("```json")) {
-      raw = raw.replace(/^```json/, "").replace(/```$/, "").trim();
-    } else if (raw.startsWith("```")) {
-      raw = raw.replace(/^```/, "").replace(/```$/, "").trim();
-    }
-
-    const firstBrace = raw.indexOf("{");
-    const lastBrace = raw.lastIndexOf("}");
-    if (firstBrace === -1 || lastBrace === -1) {
+    const parsed = parseJsonObject(completion.choices?.[0]?.message?.content || "");
+    if (!parsed) {
       return { blocked: false, matchedTopic: null };
     }
 
-    const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
     const parsedTopic = parsed.matchedTopic
       ? String(parsed.matchedTopic).trim().toLowerCase()
       : null;
@@ -193,7 +184,7 @@ async function classifyStudentMessage(message, topic = "") {
         {
           role: "system",
           content:
-            "You classify student chat messages for a classroom analytics dashboard. Reply ONLY with valid JSON: {\"isQuestion\": boolean, \"isStruggling\": boolean}. " +
+            'You classify student chat messages for a classroom analytics dashboard. Reply ONLY with valid JSON: {"isQuestion": boolean, "isStruggling": boolean}. ' +
             "Set isQuestion=true only if the student is asking a question, seeking an explanation/help/practice, or requesting learning guidance (NOT casual greetings like 'hi'/'hey', acknowledgements like 'ok'/'thanks', or random filler). " +
             "Set isStruggling=true only if the student expresses confusion, being stuck, or frustration."
         },
@@ -204,17 +195,8 @@ async function classifyStudentMessage(message, topic = "") {
       ]
     });
 
-    let raw = (completion.choices?.[0]?.message?.content || "").trim();
-    if (raw.startsWith("```json")) {
-      raw = raw.replace(/^```json/, "").replace(/```$/, "").trim();
-    } else if (raw.startsWith("```")) {
-      raw = raw.replace(/^```/, "").replace(/```$/, "").trim();
-    }
-
-    const firstBrace = raw.indexOf("{");
-    const lastBrace = raw.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace !== -1) {
-      const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+    const parsed = parseJsonObject(completion.choices?.[0]?.message?.content || "");
+    if (parsed) {
       return {
         isQuestion:
           typeof parsed.isQuestion === "boolean"
@@ -234,6 +216,130 @@ async function classifyStudentMessage(message, topic = "") {
     isQuestion: fallbackIsQuestion,
     isStruggling: fallbackIsStruggling
   };
+}
+
+// ============================================================================
+// DYNAMIC STUDENT MEMORY HELPERS (AI = Interpreter, Code = Authority)
+// ============================================================================
+
+const SENSITIVE_PATTERNS = [
+  /\b\d{3}[-.\s]?\d{2}[-.\s]?\d{4}\b/, // SSN-like
+  /\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/, // Phone-like
+  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i, // Email
+  /\b(password|passcode|ssn|social security|home address|street address|credit card|diagnosis|medication|prescription|therapy)\b/i
+];
+
+function normalizeMemoryKey(rawKey = "") {
+  return String(rawKey)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+}
+
+function isSafeMemoryEntry(key, value) {
+  if (!key || !value) return false;
+  if (key.length > 48 || value.length > 140) return false;
+  const combined = `${key.replace(/_/g, " ")} ${value}`;
+  return !SENSITIVE_PATTERNS.some((rx) => rx.test(combined));
+}
+
+function parseJsonObject(rawText = "") {
+  let cleaned = String(rawText).trim();
+  if (cleaned.startsWith("```json")) {
+    cleaned = cleaned.replace(/^```json/, "").replace(/```$/, "").trim();
+  } else if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```/, "").replace(/```$/, "").trim();
+  }
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1) return null;
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+/**
+ * Fast trigger check: skips the extra LLM extraction call on plain homework
+ * questions (e.g., "what is photosynthesis?", "solve 2x + 4 = 10").
+ */
+function shouldRunMemoryExtraction(message = "", existingFacts = {}) {
+  const lower = String(message).toLowerCase();
+  const hasPersonalSignal =
+    /\b(my|i|i'm|im|i've|remember|forget|actually|correction|instead|not anymore|don't like|dont like|fav|favorite|prefer|like|love|hate|did i say|told you|know about me)\b/.test(
+      lower
+    );
+
+  if (hasPersonalSignal) return true;
+
+  // Also check if the student mentions a topic matching a previously saved key
+  const existingKeys = Object.keys(existingFacts);
+  return existingKeys.some((k) => {
+    const words = k.split("_").filter((w) => w.length > 2);
+    return words.some((w) => lower.includes(w));
+  });
+}
+
+async function extractMemoryIntents(message, existingFacts = {}) {
+  const existingKeys = Object.keys(existingFacts);
+
+  try {
+    const completion = await ai.chat.completions.create({
+      model: "meta-llama/llama-3.1-8b-instruct",
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: `You extract student memory intents for an educational assistant.
+Return ONLY valid JSON matching this structure:
+{
+  "saveOrUpdate": [
+    { "key": "snake_case_topic", "value": "concise stated fact", "explicit": true }
+  ],
+  "forgetKeys": ["snake_case_topic"],
+  "isRecall": false
+}
+
+Strict rules:
+- Extract ONLY facts explicitly stated by the student or that they ask you to remember/update/correct.
+- Handle multiple facts in one message (e.g., "My favorite car brand is Ferrari and my favorite food is pizza").
+- Handle typos, slang, and casual phrasing.
+- Do NOT infer unstated preferences or categories (e.g., if a student says "I love basketball", do NOT invent "favorite_sport": "basketball" unless they call it their favorite or ask to remember it as a favorite).
+- Reuse existing keys when updating/correcting an existing memory: ${JSON.stringify(existingKeys)}.
+- Never extract sensitive personal, health, contact, or account information.
+- Set "isRecall": true if the student is asking what they previously shared, liked, said, or asked you to remember.`
+        },
+        { role: "user", content: message }
+      ]
+    });
+
+    const parsed = parseJsonObject(completion.choices?.[0]?.message?.content || "");
+    if (!parsed || typeof parsed !== "object") {
+      return { saveOrUpdate: [], forgetKeys: [], isRecall: false };
+    }
+
+    const saveOrUpdate = Array.isArray(parsed.saveOrUpdate)
+      ? parsed.saveOrUpdate
+          .filter((item) => item && item.explicit !== false)
+          .map((item) => ({
+            key: normalizeMemoryKey(item.key),
+            value: String(item.value || "").trim().slice(0, 140)
+          }))
+          .filter((item) => isSafeMemoryEntry(item.key, item.value))
+      : [];
+
+    const forgetKeys = Array.isArray(parsed.forgetKeys)
+      ? parsed.forgetKeys.map((k) => normalizeMemoryKey(k)).filter(Boolean)
+      : [];
+
+    return {
+      saveOrUpdate,
+      forgetKeys,
+      isRecall: Boolean(parsed.isRecall)
+    };
+  } catch (err) {
+    console.error("Memory extraction error:", err);
+    return { saveOrUpdate: [], forgetKeys: [], isRecall: false };
+  }
 }
 
 function buildPrompt(message, topic, continuation, memory, runtimeSettings) {
@@ -481,76 +587,49 @@ Ask me anything — let's learn together!
       topic: lastContext.topic || null,
       lastUserMessage: lastContext.lastUserMessage || null,
       lastAiMessage: lastContext.lastAiMessage || null,
-      facts: {}
+      facts: { ...(persistentMemory?.facts || {}) }
+    };
+  } else if (persistentMemory?.facts && Object.keys(persistentMemory.facts).length > 0) {
+    studentMemory[memoryKey].facts = {
+      ...persistentMemory.facts,
+      ...studentMemory[memoryKey].facts
     };
   }
   const memory = studentMemory[memoryKey];
 
-  const favoritePlanetMatch = message.match(/my favorite planet is (.+)/i);
-  if (favoritePlanetMatch) {
-    memory.facts.favoritePlanet = favoritePlanetMatch[1].trim();
-    await updateStudentMemory(studentId, {
-      facts: memory.facts,
-      updatedAt: Date.now()
-    });
-    return {
-      response: `Got it! I'll remember that your favorite planet is ${memory.facts.favoritePlanet}.`,
-      mode: "memory",
-      topic: null
-    };
-  }
-
-  const lower = message
-    .toLowerCase()
-    .replace(/\bwhats\b/g, "what is")
-    .replace(/\bwhat's\b/g, "what is")
-    .replace(/\bim\b/g, "i am")
-    .replace(/\bi'm\b/g, "i am")
-    .replace(/\bfav\b/g, "favorite");
-
-  if (
-    lower.includes("what is my favorite planet") ||
-    lower.includes("do you know my favorite planet") ||
-    lower.includes("remember my favorite planet")
-  ) {
-    return {
-      response: persistentMemory?.facts?.favoritePlanet
-        ? `Your favorite planet is ${persistentMemory.facts.favoritePlanet}.`
-        : "I don't know your favorite planet yet.",
-      mode: "memory",
-      topic: null
-    };
-  }
-
-  const favoriteColorMatch = message.match(/my favorite color is (.+)/i);
-  if (favoriteColorMatch) {
-    memory.facts.favoriteColor = favoriteColorMatch[1].trim();
-    await updateStudentMemory(studentId, {
-      facts: memory.facts,
-      updatedAt: Date.now()
-    });
-    return {
-      response: `Got it! I'll remember that your favorite color is ${memory.facts.favoriteColor}.`,
-      mode: "memory",
-      topic: null
-    };
-  }
-
-  if (
-    lower.includes("what is my favorite color") ||
-    lower.includes("do you know my favorite color") ||
-    lower.includes("remember my favorite color")
-  ) {
-    return {
-      response: persistentMemory?.facts?.favoriteColor
-        ? `Your favorite color is ${persistentMemory.facts.favoriteColor}.`
-        : "I don't know your favorite color yet.",
-      mode: "memory",
-      topic: null
-    };
-  }
-
   const db = admin.firestore();
+
+  // Only run memory extraction when the message actually looks personal/recall-related
+  let savedEntries = [];
+  let forgottenKeys = [];
+
+  if (shouldRunMemoryExtraction(message, memory.facts)) {
+    const memoryIntent = await extractMemoryIntents(message, memory.facts);
+    let memoryChanged = false;
+
+    for (const k of memoryIntent.forgetKeys) {
+      if (Object.prototype.hasOwnProperty.call(memory.facts, k)) {
+        delete memory.facts[k];
+        forgottenKeys.push(k);
+        memoryChanged = true;
+      }
+    }
+
+    for (const entry of memoryIntent.saveOrUpdate) {
+      if (memory.facts[entry.key] !== entry.value) {
+        memory.facts[entry.key] = entry.value;
+        savedEntries.push(entry);
+        memoryChanged = true;
+      }
+    }
+
+    if (memoryChanged) {
+      await updateStudentMemory(studentId, {
+        facts: memory.facts,
+        updatedAt: Date.now()
+      });
+    }
+  }
 
   // 1. Fast keyword & cheating check
   const safetyStatus = runSafetyChecks(message, runtimeSettings.blockedTopics);
@@ -621,11 +700,26 @@ Ask me anything — let's learn together!
 
   const topic = detectTopic(message) || memory.topic;
   const continuation = isContinuation(message, memory);
-  const memoryFacts = persistentMemory?.facts
-    ? `\n\nKnown Student Facts:\n${Object.entries(persistentMemory.facts)
-        .map(([key, value]) => `- ${key}: ${value}`)
-        .join("\n")}\n`
-    : "";
+
+  const memoryLines = Object.entries(memory.facts || {})
+    .map(([key, value]) => `- ${key.replace(/_/g, " ")}: ${value}`)
+    .join("\n");
+
+  const memoryUpdatesNote = [
+    savedEntries.length > 0
+      ? `Just saved/updated: ${savedEntries.map((e) => `${e.key.replace(/_/g, " ")} = ${e.value}`).join(", ")}. Confirm briefly and naturally.`
+      : "",
+    forgottenKeys.length > 0
+      ? `Just forgotten/cleared: ${forgottenKeys.map((k) => k.replace(/_/g, " ")).join(", ")}. Confirm briefly and naturally.`
+      : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const memoryFacts =
+    memoryLines || memoryUpdatesNote
+      ? `\n\nKnown Student Facts (answer recall questions naturally using these; never invent facts not listed):\n${memoryLines || "- (none saved yet)"}${memoryUpdatesNote ? `\n${memoryUpdatesNote}` : ""}\n`
+      : "";
 
   const prompt = buildPrompt(
     `${memoryFacts}\n\n${message}`,
