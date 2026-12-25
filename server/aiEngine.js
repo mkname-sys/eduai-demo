@@ -31,6 +31,19 @@ export function updateTTCSettings(newSettings) {
   ttcSettings = { ...ttcSettings, ...newSettings };
 }
 
+function parseJsonObject(rawText = "") {
+  let cleaned = String(rawText).trim();
+  if (cleaned.startsWith("```json")) {
+    cleaned = cleaned.replace(/^```json/, "").replace(/```$/, "").trim();
+  } else if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```/, "").replace(/```$/, "").trim();
+  }
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1) return null;
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
  * related to any teacher-blocked topic (e.g., "product of 2 and 2" when "math" is blocked).
@@ -245,23 +258,25 @@ function isSafeMemoryEntry(key, value) {
   return !SENSITIVE_PATTERNS.some((rx) => rx.test(combined));
 }
 
-function parseJsonObject(rawText = "") {
-  let cleaned = String(rawText).trim();
-  if (cleaned.startsWith("```json")) {
-    cleaned = cleaned.replace(/^```json/, "").replace(/```$/, "").trim();
-  } else if (cleaned.startsWith("```")) {
-    cleaned = cleaned.replace(/^```/, "").replace(/```$/, "").trim();
-  }
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start === -1 || end === -1) return null;
-  return JSON.parse(cleaned.slice(start, end + 1));
+function findMatchingFactKeys(targetKey = "", existingFacts = {}) {
+  const normTarget = normalizeMemoryKey(targetKey);
+  if (!normTarget) return [];
+
+  const keys = Object.keys(existingFacts);
+  const direct = keys.filter((k) => normalizeMemoryKey(k) === normTarget);
+  if (direct.length > 0) return direct;
+
+  // Match if target contains the stored key or stored key ends with target (e.g. "favorite_color" vs "color")
+  return keys.filter((k) => {
+    const normExisting = normalizeMemoryKey(k);
+    return (
+      normTarget.endsWith(`_${normExisting}`) ||
+      normExisting.endsWith(`_${normTarget}`) ||
+      normTarget.includes(normExisting)
+    );
+  });
 }
 
-/**
- * Fast trigger check: skips the extra LLM extraction call on plain homework
- * questions (e.g., "what is photosynthesis?", "solve 2x + 4 = 10").
- */
 function shouldRunMemoryExtraction(message = "", existingFacts = {}) {
   const lower = String(message).toLowerCase();
   const hasPersonalSignal =
@@ -271,7 +286,6 @@ function shouldRunMemoryExtraction(message = "", existingFacts = {}) {
 
   if (hasPersonalSignal) return true;
 
-  // Also check if the student mentions a topic matching a previously saved key
   const existingKeys = Object.keys(existingFacts);
   return existingKeys.some((k) => {
     const words = k.split("_").filter((w) => w.length > 2);
@@ -302,9 +316,9 @@ Return ONLY valid JSON matching this structure:
 Strict rules:
 - Extract ONLY facts explicitly stated by the student or that they ask you to remember/update/correct.
 - Handle multiple facts in one message (e.g., "My favorite car brand is Ferrari and my favorite food is pizza").
-- Handle typos, slang, and casual phrasing.
+- Handle typos, slang, and casual phrasing (e.g., "whats my fav plnet" -> isRecall: true).
 - Do NOT infer unstated preferences or categories (e.g., if a student says "I love basketball", do NOT invent "favorite_sport": "basketball" unless they call it their favorite or ask to remember it as a favorite).
-- Reuse existing keys when updating/correcting an existing memory: ${JSON.stringify(existingKeys)}.
+- Reuse existing keys when updating/correcting/forgetting an existing memory: ${JSON.stringify(existingKeys)}.
 - Never extract sensitive personal, health, contact, or account information.
 - Set "isRecall": true if the student is asking what they previously shared, liked, said, or asked you to remember.`
         },
@@ -369,7 +383,6 @@ Before answering, check if the student's question falls under ANY blocked topic 
 `;
   }
 
-  // TONE
   if (runtimeSettings.tone === "friendly") {
     style += `
 FRIENDLY MODE (MANDATORY):
@@ -397,7 +410,6 @@ STRICT TONE MODE (MANDATORY):
 `;
   }
 
-  // STRICTNESS
   if (runtimeSettings.strictness === "high") {
     style += `
 HIGH STRICTNESS MODE (MANDATORY):
@@ -424,7 +436,6 @@ LOW STRICTNESS MODE (MANDATORY):
 `;
   }
 
-  // TEACHING STYLE
   if (runtimeSettings.teachingStyle === "socratic") {
     style += `
 SOCRATIC MODE (MANDATORY):
@@ -455,7 +466,6 @@ STEP-BY-STEP MODE (MANDATORY):
 `;
   }
 
-  // READING LEVEL
   if (runtimeSettings.simplicity === "elementary") {
     style += `
 ELEMENTARY LEVEL MODE (MANDATORY):
@@ -515,7 +525,7 @@ ${runtimeSettings.customRules.map((rule) => `- ${rule}`).join("\n")}
   return `
 ${style}
 
-Student Current Question:
+Student Current Message:
 "${message}"
 
 The classroom settings above are mandatory.
@@ -599,26 +609,31 @@ Ask me anything — let's learn together!
 
   const db = admin.firestore();
 
-  // Only run memory extraction when the message actually looks personal/recall-related
   let savedEntries = [];
   let forgottenKeys = [];
+  let isRecallTurn = false;
 
   if (shouldRunMemoryExtraction(message, memory.facts)) {
     const memoryIntent = await extractMemoryIntents(message, memory.facts);
+    isRecallTurn = Boolean(memoryIntent.isRecall);
     let memoryChanged = false;
 
-    for (const k of memoryIntent.forgetKeys) {
-      if (Object.prototype.hasOwnProperty.call(memory.facts, k)) {
-        delete memory.facts[k];
-        forgottenKeys.push(k);
+    for (const rawForgetKey of memoryIntent.forgetKeys) {
+      const matchedKeys = findMatchingFactKeys(rawForgetKey, memory.facts);
+      for (const mk of matchedKeys) {
+        delete memory.facts[mk];
+        forgottenKeys.push(mk);
         memoryChanged = true;
       }
     }
 
     for (const entry of memoryIntent.saveOrUpdate) {
-      if (memory.facts[entry.key] !== entry.value) {
-        memory.facts[entry.key] = entry.value;
-        savedEntries.push(entry);
+      const existingMatches = findMatchingFactKeys(entry.key, memory.facts);
+      const targetKey = existingMatches[0] || entry.key;
+
+      if (memory.facts[targetKey] !== entry.value) {
+        memory.facts[targetKey] = entry.value;
+        savedEntries.push({ key: targetKey, value: entry.value });
         memoryChanged = true;
       }
     }
@@ -698,8 +713,9 @@ Ask me anything — let's learn together!
     };
   }
 
-  const topic = detectTopic(message) || memory.topic;
+  const detected = detectTopic(message);
   const continuation = isContinuation(message, memory);
+  const topic = detected || (continuation ? memory.topic : null);
 
   const memoryLines = Object.entries(memory.facts || {})
     .map(([key, value]) => `- ${key.replace(/_/g, " ")}: ${value}`)
@@ -710,7 +726,10 @@ Ask me anything — let's learn together!
       ? `Just saved/updated: ${savedEntries.map((e) => `${e.key.replace(/_/g, " ")} = ${e.value}`).join(", ")}. Confirm briefly and naturally.`
       : "",
     forgottenKeys.length > 0
-      ? `Just forgotten/cleared: ${forgottenKeys.map((k) => k.replace(/_/g, " ")).join(", ")}. Confirm briefly and naturally.`
+      ? `Just forgotten/cleared: ${forgottenKeys.map((k) => k.replace(/_/g, " ")).join(", ")}. Confirm briefly and say it is no longer saved.`
+      : "",
+    isRecallTurn
+      ? "The student is asking to recall something they shared. State the exact matching fact from Known Student Facts directly and clearly."
       : ""
   ]
     .filter(Boolean)
@@ -718,7 +737,7 @@ Ask me anything — let's learn together!
 
   const memoryFacts =
     memoryLines || memoryUpdatesNote
-      ? `\n\nKnown Student Facts (answer recall questions naturally using these; never invent facts not listed):\n${memoryLines || "- (none saved yet)"}${memoryUpdatesNote ? `\n${memoryUpdatesNote}` : ""}\n`
+      ? `\n\nKnown Student Facts (ONLY use facts listed here; do NOT claim forgotten items are still saved):\n${memoryLines || "- (none saved yet)"}${memoryUpdatesNote ? `\n${memoryUpdatesNote}` : ""}\n`
       : "";
 
   const prompt = buildPrompt(

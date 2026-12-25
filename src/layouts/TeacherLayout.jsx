@@ -1,3 +1,4 @@
+// src/layouts/TeacherLayout.jsx
 export default function TeacherLayout({ children }) {
   return (
     <div style={{
