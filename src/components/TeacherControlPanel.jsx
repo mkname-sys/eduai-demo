@@ -9,36 +9,18 @@ const DEFAULT_SETTINGS = {
   tone: "friendly",
   strictness: "medium",
   teachingStyle: "step-by-step",
-  simplicity: "high-school",
+  simplicity: "middle-school",
   blockedTopics: [],
   customRules: []
 };
 
-const SUGGESTED_COMMANDS = [
-  "Use a friendly tone",
-  "Make explanations simpler",
-  "Teach step-by-step",
-  "Block politics",
-  "Reset settings"
-];
-
-function createInitialGreeting() {
-  return {
-    id: `msg-${Date.now()}-welcome`,
-    role: "assistant",
-    text: "Tell me how you want EDUAI to behave in this class—for example, adjust the tone, change the reading level, block a topic, or add a rule.",
-    changes: [],
-    status: "done"
-  };
-}
-
 export default function TeacherControlPanel() {
   const { classId } = useParams();
   const activeClassId = classId || "period1_science";
-  const storageKey = `eduai_control_chat_${activeClassId}`;
+  const storageKey = `eduai_control_history_${activeClassId}`;
 
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState(() => {
@@ -46,17 +28,15 @@ export default function TeacherControlPanel() {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
       // ignore storage errors
     }
-    return [createInitialGreeting()];
+    return [];
   });
 
   const scrollRef = useRef(null);
-  const settingsPopoverRef = useRef(null);
-  const hasConversation = messages.some((m) => m.role === "teacher");
 
   // Live Firestore listener for this class's active settings
   useEffect(() => {
@@ -92,15 +72,15 @@ export default function TeacherControlPanel() {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setMessages(parsed);
           return;
         }
       }
     } catch {
-      // ignore
+      // ignore storage errors
     }
-    setMessages([createInitialGreeting()]);
+    setMessages([]);
   }, [storageKey]);
 
   // Persist chat history per class
@@ -108,44 +88,29 @@ export default function TeacherControlPanel() {
     try {
       localStorage.setItem(storageKey, JSON.stringify(messages));
     } catch {
-      // ignore
+      // ignore storage errors
     }
   }, [messages, storageKey]);
 
-  // Auto-scroll to newest message
+  // Auto-scroll to newest card
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, sending]);
 
-  // Close Current Settings popover on outside click
-  useEffect(() => {
-    function handleOutsideClick(e) {
-      if (
-        settingsPopoverRef.current &&
-        !settingsPopoverRef.current.contains(e.target)
-      ) {
-        setSettingsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  async function sendCommand(overrideText = null) {
-    const clean = (overrideText ?? input).trim();
+  async function sendCommand() {
+    const clean = input.trim();
     if (!clean || sending) return;
 
-    const teacherMsg = {
+    const teacherCard = {
       id: `msg-${Date.now()}-t`,
       role: "teacher",
-      text: clean,
-      status: "done"
+      text: clean
     };
 
-    setMessages((prev) => [...prev, teacherMsg]);
-    if (!overrideText) setInput("");
+    setMessages((prev) => [...prev, teacherCard]);
+    setInput("");
     setSending(true);
 
     try {
@@ -178,16 +143,14 @@ export default function TeacherControlPanel() {
         data?.reply ||
         data?.response ||
         data?.message ||
-        "✓ Classroom Settings Updated\nThe changes are now active for this class.";
+        "✓ Classroom Updated";
 
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-${Date.now()}-a`,
           role: "assistant",
-          text: replyText,
-          changes: Array.isArray(data?.changes) ? data.changes : [],
-          status: "done"
+          text: replyText
         }
       ]);
     } catch (err) {
@@ -197,9 +160,7 @@ export default function TeacherControlPanel() {
         {
           id: `msg-${Date.now()}-err`,
           role: "assistant",
-          text: "Could not reach the EDUAI command engine right now. Please try again in a moment.",
-          changes: [],
-          status: "error"
+          text: "Could not reach the EDUAI command engine right now. Please try again in a moment."
         }
       ]);
     } finally {
@@ -232,216 +193,98 @@ export default function TeacherControlPanel() {
         .eduai-thinking-dot:nth-child(3) { animation-delay: 0.3s; }
       `}</style>
 
-      {/* Top Bar with ⚙ Current Settings Toggle */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          paddingBottom: "10px",
-          borderBottom: `1px solid ${colors.borderSubtle}`,
-          flexShrink: 0,
-          position: "relative"
-        }}
-      >
-        <div ref={settingsPopoverRef} style={{ position: "relative" }}>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen((prev) => !prev)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "6px 12px",
-              borderRadius: spacing.radiusMd,
-              border: `1px solid ${
-                settingsOpen ? colors.borderStrong : colors.borderSubtle
-              }`,
-              backgroundColor: settingsOpen ? colors.bgHover : colors.bgElevated,
-              color: colors.textPrimary,
-              fontSize: typography.bodySm,
-              cursor: "pointer"
-            }}
-          >
-            <span aria-hidden="true">⚙</span>
-            <span>Current Settings</span>
-          </button>
-
-          {settingsOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "40px",
-                right: 0,
-                width: "300px",
-                backgroundColor: colors.bgSidebar,
-                border: `1px solid ${colors.borderStrong}`,
-                borderRadius: spacing.radiusMd,
-                padding: "14px",
-                boxShadow: "0 12px 28px rgba(0, 0, 0, 0.5)",
-                zIndex: 25,
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-                fontSize: typography.bodySm,
-                color: colors.textPrimary
-              }}
-            >
-              <div style={{ fontWeight: 600, fontSize: "13px", color: colors.textSecondary }}>
-                Active Config · {activeClassId}
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                <div>
-                  <div style={{ fontSize: "11px", color: colors.textMuted }}>Tone</div>
-                  <div>{settings.tone}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "11px", color: colors.textMuted }}>Strictness</div>
-                  <div>{settings.strictness}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "11px", color: colors.textMuted }}>Teaching Style</div>
-                  <div>{settings.teachingStyle}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: "11px", color: colors.textMuted }}>Reading Level</div>
-                  <div>{settings.simplicity}</div>
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: "11px", color: colors.textMuted, marginBottom: "4px" }}>
-                  Blocked Topics
-                </div>
-                {settings.blockedTopics.length === 0 ? (
-                  <div style={{ color: colors.textMuted, fontSize: "12px" }}>None</div>
-                ) : (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                    {settings.blockedTopics.map((t) => (
-                      <span
-                        key={t}
-                        style={{
-                          padding: "2px 8px",
-                          borderRadius: spacing.radiusPill,
-                          backgroundColor: colors.bgElevated,
-                          border: `1px solid ${colors.borderSubtle}`,
-                          fontSize: "12px"
-                        }}
-                      >
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div style={{ fontSize: "11px", color: colors.textMuted, marginBottom: "4px" }}>
-                  Custom Rules
-                </div>
-                {settings.customRules.length === 0 ? (
-                  <div style={{ color: colors.textMuted, fontSize: "12px" }}>None</div>
-                ) : (
-                  <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "12px" }}>
-                    {settings.customRules.map((rule) => (
-                      <li key={rule} style={{ marginBottom: "3px" }}>
-                        {rule}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+      {/* Header */}
+      <div style={{ marginBottom: "20px", flexShrink: 0 }}>
+        <h1
+          style={{
+            margin: 0,
+            fontSize: "24px",
+            fontWeight: 600,
+            color: colors.textPrimary,
+            letterSpacing: "-0.015em"
+          }}
+        >
+          AI Controls
+        </h1>
+        <p
+          style={{
+            margin: "6px 0 0",
+            fontSize: typography.bodySm || "14px",
+            color: colors.textSecondary
+          }}
+        >
+          How would you like your class AI to behave today?
+        </p>
       </div>
 
-      {/* Main Conversational Area */}
-      {!hasConversation ? (
-        <div
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            paddingBottom: "24px"
-          }}
-        >
-          <h2 style={styles.heroPromptHeading}>How should EDUAI teach this class?</h2>
-
-          <div style={styles.suggestionGrid}>
-            {SUGGESTED_COMMANDS.map((cmd) => (
-              <button
-                key={cmd}
-                type="button"
-                style={styles.suggestionChip}
-                onClick={() => sendCommand(cmd)}
-              >
-                {cmd}
-              </button>
-            ))}
+      {/* Chat Cards Area */}
+      <div
+        ref={scrollRef}
+        style={{
+          flex: 1,
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          paddingBottom: "20px"
+        }}
+      >
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            style={{
+              backgroundColor: colors.bgElevated || "#1a1a1a",
+              border: `1px solid ${colors.borderSubtle || "#2c2c2c"}`,
+              borderRadius: spacing.radiusMd || "10px",
+              padding: "14px 18px"
+            }}
+          >
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: colors.textMuted || "#888888",
+                marginBottom: "8px"
+              }}
+            >
+              {msg.role === "teacher" ? "TEACHER" : "EDUAI"}
+            </div>
+            <div
+              style={{
+                fontSize: "14.5px",
+                lineHeight: 1.55,
+                color: colors.textPrimary || "#ffffff",
+                whiteSpace: "pre-line"
+              }}
+            >
+              {msg.text}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div
-          ref={scrollRef}
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: "16px 4px 28px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "18px"
-          }}
-        >
-          {messages.map((msg) => {
-            if (msg.role === "teacher") {
-              return (
-                <div
-                  key={msg.id}
-                  style={{
-                    alignSelf: "flex-end",
-                    maxWidth: "75%",
-                    fontSize: "14.5px",
-                    color: colors.textPrimary,
-                    backgroundColor: colors.bgElevated,
-                    border: `1px solid ${colors.borderSubtle}`,
-                    borderRadius: spacing.radiusMd,
-                    padding: "9px 14px",
-                    lineHeight: 1.45
-                  }}
-                >
-                  {msg.text}
-                </div>
-              );
-            }
+        ))}
 
-            return (
-              <div
-                key={msg.id}
-                style={{
-                  alignSelf: "flex-start",
-                  maxWidth: "820px",
-                  fontSize: "15.5px",
-                  lineHeight: 1.65,
-                  color: colors.textPrimary,
-                  whiteSpace: "pre-line"
-                }}
-              >
-                <div>{msg.text}</div>
-                {Array.isArray(msg.changes) && msg.changes.length > 0 && (
-                  <ul style={{ margin: "8px 0 0", paddingLeft: "20px", color: colors.textSecondary }}>
-                    {msg.changes.map((c, idx) => (
-                      <li key={idx}>{c}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-
-          {sending && (
+        {sending && (
+          <div
+            style={{
+              backgroundColor: colors.bgElevated || "#1a1a1a",
+              border: `1px solid ${colors.borderSubtle || "#2c2c2c"}`,
+              borderRadius: spacing.radiusMd || "10px",
+              padding: "14px 18px"
+            }}
+          >
+            <div
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: colors.textMuted || "#888888",
+                marginBottom: "8px"
+              }}
+            >
+              EDUAI
+            </div>
             <div
               aria-live="polite"
               style={{
@@ -449,22 +292,28 @@ export default function TeacherControlPanel() {
                 alignItems: "center",
                 gap: "8px",
                 color: colors.textSecondary,
-                fontSize: typography.bodySm
+                fontSize: "14px"
               }}
             >
-              <span>Thinking</span>
+              <span>Updating</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
                 <span className="eduai-thinking-dot" />
                 <span className="eduai-thinking-dot" />
                 <span className="eduai-thinking-dot" />
               </span>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
-      {/* Bottom Composer */}
-      <div style={styles.composerBox}>
+      {/* Bottom Input Bar */}
+      <div
+        style={{
+          ...styles.composerBox,
+          flexShrink: 0,
+          marginBottom: "12px"
+        }}
+      >
         <input
           style={styles.inputField}
           value={input}
@@ -474,21 +323,138 @@ export default function TeacherControlPanel() {
               sendCommand();
             }
           }}
-          placeholder="Tell EDUAI how to teach this class (e.g., 'Use a friendly tone and block politics')..."
+          placeholder="Describe how you'd like your class AI to behave..."
           disabled={sending}
         />
         <button
           type="button"
-          onClick={() => sendCommand()}
+          onClick={sendCommand}
           disabled={sending || !input.trim()}
+          aria-label="Send command"
           style={{
-            ...styles.sendButton,
-            opacity: sending || !input.trim() ? 0.5 : 1,
+            width: "34px",
+            height: "34px",
+            borderRadius: "9999px",
+            border: "none",
+            backgroundColor: "#ffffff",
+            color: "#111111",
+            fontSize: "16px",
+            fontWeight: 700,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            opacity: sending ? 0.5 : 1,
             cursor: sending || !input.trim() ? "not-allowed" : "pointer"
           }}
         >
           ↑
         </button>
+      </div>
+
+      {/* Show/Hide Current AI Configuration Toggle */}
+      <div style={{ flexShrink: 0 }}>
+        <button
+          type="button"
+          onClick={() => setShowConfig((prev) => !prev)}
+          style={{
+            backgroundColor: colors.bgElevated || "#1a1a1a",
+            border: `1px solid ${colors.borderSubtle || "#2c2c2c"}`,
+            borderRadius: spacing.radiusSm || "6px",
+            color: colors.textPrimary || "#ffffff",
+            fontSize: "13px",
+            padding: "8px 14px",
+            cursor: "pointer"
+          }}
+        >
+          {showConfig ? "Hide Current AI Configuration" : "Show Current AI Configuration"}
+        </button>
+
+        {showConfig && (
+          <div
+            style={{
+              marginTop: "12px",
+              backgroundColor: colors.bgElevated || "#1a1a1a",
+              border: `1px solid ${colors.borderSubtle || "#2c2c2c"}`,
+              borderRadius: spacing.radiusMd || "10px",
+              padding: "18px 20px"
+            }}
+          >
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, minmax(120px, 1fr))",
+                gap: "16px",
+                marginBottom: "18px"
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "12px", color: colors.textMuted, marginBottom: "6px" }}>
+                  Tone
+                </div>
+                <div style={{ fontSize: "14.5px", fontWeight: 600, color: colors.textPrimary }}>
+                  {settings.tone}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: "12px", color: colors.textMuted, marginBottom: "6px" }}>
+                  Strictness
+                </div>
+                <div style={{ fontSize: "14.5px", fontWeight: 600, color: colors.textPrimary }}>
+                  {settings.strictness}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: "12px", color: colors.textMuted, marginBottom: "6px" }}>
+                  Style
+                </div>
+                <div style={{ fontSize: "14.5px", fontWeight: 600, color: colors.textPrimary }}>
+                  {settings.teachingStyle}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: "12px", color: colors.textMuted, marginBottom: "6px" }}>
+                  Reading Level
+                </div>
+                <div style={{ fontSize: "14.5px", fontWeight: 600, color: colors.textPrimary }}>
+                  {settings.simplicity}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "12px", color: colors.textMuted, marginBottom: "8px" }}>
+                Blocked Topics
+              </div>
+              {settings.blockedTopics.length === 0 ? (
+                <div style={{ fontSize: "13.5px", color: colors.textMuted }}>
+                  No blocked topics
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {settings.blockedTopics.map((topic) => (
+                    <span
+                      key={topic}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: "9999px",
+                        backgroundColor: "transparent",
+                        border: `1px solid ${colors.borderStrong || "#3a3a3a"}`,
+                        color: colors.textPrimary,
+                        fontSize: "13px"
+                      }}
+                    >
+                      {topic}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
