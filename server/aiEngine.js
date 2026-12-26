@@ -383,6 +383,13 @@ Current Classroom Settings:
 - Reading Level: ${runtimeSettings.simplicity}
 ${classSubject ? `- Class Subject: ${classSubject}\n` : ""}`;
 
+  style += `
+GROUNDING & CONTINUATION RULES (MANDATORY):
+- NEVER invent prior lessons, past assignments, or previous conversations that are not shown in the conversation messages or Known Student Facts.
+- If the student replies with a short confirmation like "sure", "yes", or "okay" and there is a prior assistant message shown, directly follow through on what you just offered or asked in that previous message.
+- If the student asks about a personal fact not listed in Known Student Facts, say clearly that you don't have that saved yet—do NOT guess or make one up.
+`;
+
   if (classSubject) {
     style += `
 CLASS SUBJECT FOCUS:
@@ -606,19 +613,31 @@ Ask me anything — let's learn together!
     customRules: [...new Set(classCustomRules)]
   };
 
-  const memoryKey = `${studentId}_${classId}`;
+  // Shared student memory across all classes for this studentId
+  const memoryKey = String(studentId || "session-id");
+  const dbFacts =
+    persistentMemory?.facts && typeof persistentMemory.facts === "object"
+      ? persistentMemory.facts
+      : {};
+
   if (!studentMemory[memoryKey]) {
     studentMemory[memoryKey] = {
       topic: lastContext.topic || null,
       lastUserMessage: lastContext.lastUserMessage || null,
       lastAiMessage: lastContext.lastAiMessage || null,
-      facts: { ...(persistentMemory?.facts || {}) }
+      facts: { ...dbFacts }
     };
-  } else if (persistentMemory?.facts && Object.keys(persistentMemory.facts).length > 0) {
-    studentMemory[memoryKey].facts = {
-      ...persistentMemory.facts,
-      ...studentMemory[memoryKey].facts
-    };
+  } else {
+    studentMemory[memoryKey].facts = { ...dbFacts };
+    if (!studentMemory[memoryKey].lastUserMessage && lastContext.lastUserMessage) {
+      studentMemory[memoryKey].lastUserMessage = lastContext.lastUserMessage;
+    }
+    if (!studentMemory[memoryKey].lastAiMessage && lastContext.lastAiMessage) {
+      studentMemory[memoryKey].lastAiMessage = lastContext.lastAiMessage;
+    }
+    if (!studentMemory[memoryKey].topic && lastContext.topic) {
+      studentMemory[memoryKey].topic = lastContext.topic;
+    }
   }
   const memory = studentMemory[memoryKey];
 
@@ -762,15 +781,19 @@ Ask me anything — let's learn together!
     classSubject
   );
 
+  const chatMessages = [{ role: "system", content: prompt }];
+  if (memory.lastUserMessage && memory.lastAiMessage) {
+    chatMessages.push({ role: "user", content: memory.lastUserMessage });
+    chatMessages.push({ role: "assistant", content: memory.lastAiMessage });
+  }
+  chatMessages.push({ role: "user", content: message });
+
   let aiResponse = "";
 
   try {
     const completion = await ai.chat.completions.create({
       model: "meta-llama/llama-3.1-8b-instruct",
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: message }
-      ]
+      messages: chatMessages
     });
 
     if (completion?.choices?.[0]?.message?.content) {
