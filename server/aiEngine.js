@@ -44,6 +44,16 @@ function parseJsonObject(rawText = "") {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
+function inferClassSubject(classId = "") {
+  const lower = String(classId).toLowerCase();
+  if (lower.includes("science")) return "science";
+  if (lower.includes("math")) return "math";
+  if (lower.includes("digital_imaging") || lower.includes("imaging") || lower.includes("art"))
+    return "digital imaging";
+  if (lower.includes("history")) return "history";
+  return "";
+}
+
 /**
  * Semantic topic blocker: checks whether a student question is meaningfully
  * related to any teacher-blocked topic (e.g., "product of 2 and 2" when "math" is blocked).
@@ -266,7 +276,6 @@ function findMatchingFactKeys(targetKey = "", existingFacts = {}) {
   const direct = keys.filter((k) => normalizeMemoryKey(k) === normTarget);
   if (direct.length > 0) return direct;
 
-  // Match if target contains the stored key or stored key ends with target (e.g. "favorite_color" vs "color")
   return keys.filter((k) => {
     const normExisting = normalizeMemoryKey(k);
     return (
@@ -356,7 +365,7 @@ Strict rules:
   }
 }
 
-function buildPrompt(message, topic, continuation, memory, runtimeSettings) {
+function buildPrompt(message, topic, continuation, memory, runtimeSettings, classSubject = "") {
   const studentState = detectStudentState(message);
 
   let style = `
@@ -372,7 +381,14 @@ Current Classroom Settings:
 - Strictness: ${runtimeSettings.strictness}
 - Teaching Style: ${runtimeSettings.teachingStyle}
 - Reading Level: ${runtimeSettings.simplicity}
+${classSubject ? `- Class Subject: ${classSubject}\n` : ""}`;
+
+  if (classSubject) {
+    style += `
+CLASS SUBJECT FOCUS:
+- You are assisting in a ${classSubject} class. Keep examples, study connections, and follow-up suggestions anchored to ${classSubject} rather than bringing up unrelated subjects.
 `;
+  }
 
   if (runtimeSettings.blockedTopics && runtimeSettings.blockedTopics.length > 0) {
     style += `
@@ -560,35 +576,34 @@ Ask me anything — let's learn together!
     };
   }
 
-  const globalSettingsSnap = await admin
-    .firestore()
-    .collection("system")
-    .doc("globalSettings")
-    .get();
+  const db = admin.firestore();
+  let classSubject = inferClassSubject(classId);
 
-  const globalSettings = globalSettingsSnap.exists ? globalSettingsSnap.data() : {};
+  if (classId && classId !== "global-hub") {
+    try {
+      const classDoc = await db.collection("classes").doc(classId).get();
+      if (classDoc.exists && classDoc.data()?.subject) {
+        classSubject = String(classDoc.data().subject).toLowerCase();
+      }
+    } catch (err) {
+      console.error("Class subject lookup error:", err);
+    }
+  }
 
-  const combinedBlockedTopics = [
-    ...new Set([
-      ...(globalSettings.blockedTopics || []),
-      ...(classSettings?.blockedTopics || [])
-    ])
-  ];
-
-  const combinedCustomRules = [
-    ...new Set([
-      ...(globalSettings.customRules || []),
-      ...(classSettings?.customRules || [])
-    ])
-  ];
+  const classBlockedTopics = Array.isArray(classSettings?.blockedTopics)
+    ? classSettings.blockedTopics
+    : [];
+  const classCustomRules = Array.isArray(classSettings?.customRules)
+    ? classSettings.customRules
+    : [];
 
   const runtimeSettings = {
-    tone: classSettings?.tone || globalSettings.tone || ttcSettings.tone,
-    strictness: classSettings?.strictness || globalSettings.strictness || "medium",
-    teachingStyle: classSettings?.teachingStyle || globalSettings.teachingStyle || "step-by-step",
-    simplicity: classSettings?.simplicity || globalSettings.simplicity || "high-school",
-    blockedTopics: combinedBlockedTopics,
-    customRules: combinedCustomRules
+    tone: classSettings?.tone || ttcSettings.tone || "friendly",
+    strictness: classSettings?.strictness || "medium",
+    teachingStyle: classSettings?.teachingStyle || "step-by-step",
+    simplicity: classSettings?.simplicity || "high-school",
+    blockedTopics: [...new Set(classBlockedTopics)],
+    customRules: [...new Set(classCustomRules)]
   };
 
   const memoryKey = `${studentId}_${classId}`;
@@ -606,8 +621,6 @@ Ask me anything — let's learn together!
     };
   }
   const memory = studentMemory[memoryKey];
-
-  const db = admin.firestore();
 
   let savedEntries = [];
   let forgottenKeys = [];
@@ -745,7 +758,8 @@ Ask me anything — let's learn together!
     topic,
     continuation,
     memory,
-    runtimeSettings
+    runtimeSettings,
+    classSubject
   );
 
   let aiResponse = "";
