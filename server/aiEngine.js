@@ -289,7 +289,7 @@ function findMatchingFactKeys(targetKey = "", existingFacts = {}) {
 function shouldRunMemoryExtraction(message = "", existingFacts = {}) {
   const lower = String(message).toLowerCase();
   const hasPersonalSignal =
-    /\b(my|i|i'm|im|i've|remember|forget|actually|correction|instead|not anymore|don't like|dont like|fav|favorite|prefer|like|love|hate|did i say|told you|know about me)\b/.test(
+    /\b(my|i|i'm|im|i've|remember|forget|actually|correction|instead|not anymore|don't like|dont like|fav|favorite|prefer|like|love|hate|did i say|told you|know about me|what is|whats|what's)\b/.test(
       lower
     );
 
@@ -365,7 +365,15 @@ Strict rules:
   }
 }
 
-function buildPrompt(message, topic, continuation, memory, runtimeSettings, classSubject = "") {
+function buildPrompt(
+  message,
+  topic,
+  continuation,
+  memory,
+  runtimeSettings,
+  classSubject = "",
+  memoryFactsSection = ""
+) {
   const studentState = detectStudentState(message);
 
   let style = `
@@ -385,9 +393,10 @@ ${classSubject ? `- Class Subject: ${classSubject}\n` : ""}`;
 
   style += `
 GROUNDING & CONTINUATION RULES (MANDATORY):
-- NEVER invent prior lessons, past assignments, or previous conversations that are not shown in the conversation messages or Known Student Facts.
+- NEVER invent prior lessons, past assignments, or previous conversations that are not shown in the conversation messages or saved student preferences.
+- NEVER quote or mention internal system/prompt labels such as "Known Student Facts" or "Current Classroom Settings" to the student.
 - If the student replies with a short confirmation like "sure", "yes", or "okay" and there is a prior assistant message shown, directly follow through on what you just offered or asked in that previous message.
-- If the student asks about a personal fact not listed in Known Student Facts, say clearly that you don't have that saved yet—do NOT guess or make one up.
+- If the student asks about a personal preference or fact that is not saved in the student preferences below, say clearly that you don't have that saved yet—do NOT guess or make one up.
 `;
 
   if (classSubject) {
@@ -547,7 +556,7 @@ ${runtimeSettings.customRules.map((rule) => `- ${rule}`).join("\n")}
 
   return `
 ${style}
-
+${memoryFactsSection}
 Student Current Message:
 "${message}"
 
@@ -761,24 +770,25 @@ Ask me anything — let's learn together!
       ? `Just forgotten/cleared: ${forgottenKeys.map((k) => k.replace(/_/g, " ")).join(", ")}. Confirm briefly and say it is no longer saved.`
       : "",
     isRecallTurn
-      ? "The student is asking to recall something they shared. State the exact matching fact from Known Student Facts directly and clearly."
+      ? "The student is asking to recall something they shared. State the exact matching saved value directly and clearly."
       : ""
   ]
     .filter(Boolean)
     .join("\n");
 
-  const memoryFacts =
+  const memoryFactsSection =
     memoryLines || memoryUpdatesNote
-      ? `\n\nKnown Student Facts (ONLY use facts listed here; do NOT claim forgotten items are still saved):\n${memoryLines || "- (none saved yet)"}${memoryUpdatesNote ? `\n${memoryUpdatesNote}` : ""}\n`
+      ? `\nSaved Student Preferences (ONLY use items listed here; do NOT claim cleared items are still saved):\n${memoryLines || "- (none saved yet)"}${memoryUpdatesNote ? `\n${memoryUpdatesNote}` : ""}\n`
       : "";
 
   const prompt = buildPrompt(
-    `${memoryFacts}\n\n${message}`,
+    message,
     topic,
     continuation,
     memory,
     runtimeSettings,
-    classSubject
+    classSubject,
+    memoryFactsSection
   );
 
   const chatMessages = [{ role: "system", content: prompt }];
