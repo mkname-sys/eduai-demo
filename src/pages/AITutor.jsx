@@ -1,7 +1,8 @@
 // src/pages/AITutor.jsx
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
+import { appStyles as styles, resizeTextarea } from "../styles/appStyles";
 
 const DEFAULT_SETTINGS = {
   tone: "friendly",
@@ -18,6 +19,12 @@ export default function AITutor({ id, studentId }) {
   const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
+
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    resizeTextarea(textareaRef.current, 160);
+  }, [input, loading]);
 
   useEffect(() => {
     if (!id) {
@@ -60,6 +67,9 @@ export default function AITutor({ id, studentId }) {
     const userMsg = { role: "student", text: trimmed };
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
     setSending(true);
 
     try {
@@ -104,7 +114,7 @@ export default function AITutor({ id, studentId }) {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       sendMessage();
     }
@@ -121,21 +131,40 @@ export default function AITutor({ id, studentId }) {
           <div
             key={i}
             className={m.role === "student" ? "msg-student" : "msg-assistant"}
-            style={m.role === "assistant" ? { whiteSpace: "pre-line" } : undefined}
+            style={{
+              whiteSpace: "pre-line",
+              overflowWrap: "anywhere",
+              wordBreak: "break-word"
+            }}
           >
             {m.text}
           </div>
         ))}
       </div>
-      <div className="input-row">
-        <input
+      <div style={styles.composerBox}>
+        <textarea
+          ref={textareaRef}
+          rows={1}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            resizeTextarea(e.target, 160);
+          }}
           onKeyDown={handleKeyDown}
           placeholder="Ask the tutor anything..."
+          style={styles.inputField}
           disabled={sending}
         />
-        <button onClick={sendMessage} disabled={sending}>
+        <button
+          type="button"
+          style={{
+            ...styles.primaryButton,
+            opacity: sending || !input.trim() ? 0.5 : 1,
+            cursor: sending || !input.trim() ? "not-allowed" : "pointer"
+          }}
+          onClick={sendMessage}
+          disabled={sending || !input.trim()}
+        >
           {sending ? "Sending..." : "Send"}
         </button>
       </div>

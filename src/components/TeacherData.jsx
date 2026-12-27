@@ -269,8 +269,10 @@ export default function TeacherData() {
                   marginBottom: "8px"
                 }}
               >
-                <span>“{q.text}”</span>
-                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                  “{q.text}”
+                </span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {q.count} {q.count === 1 ? "ask" : "asks"}
                 </span>
               </div>
@@ -299,8 +301,10 @@ export default function TeacherData() {
                   color: colors.statusBad
                 }}
               >
-                <span>“{b.prompt}”</span>
-                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                  “{b.prompt}”
+                </span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {b.count} {b.count === 1 ? "attempt" : "attempts"}
                 </span>
               </div>
@@ -328,8 +332,10 @@ export default function TeacherData() {
                   marginBottom: "8px"
                 }}
               >
-                <span>{t.topic}</span>
-                <span style={{ color: colors.textSecondary, fontSize: "13px" }}>
+                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                  {t.topic}
+                </span>
+                <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {t.count} {t.count === 1 ? "interaction" : "interactions"}
                 </span>
               </div>
@@ -358,8 +364,10 @@ export default function TeacherData() {
                   color: colors.statusBad
                 }}
               >
-                <span>{s.topic}</span>
-                <span style={{ fontSize: "13px" }}>
+                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                  {s.topic}
+                </span>
+                <span style={{ fontSize: "13px", flexShrink: 0 }}>
                   {s.count} {s.count === 1 ? "flag" : "flags"}
                 </span>
               </div>

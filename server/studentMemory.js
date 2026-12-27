@@ -39,14 +39,23 @@ export async function getStudentMemory(studentId) {
 export async function updateStudentMemory(studentId, memory) {
   if (!studentId) return;
 
+  const docRef = admin.firestore().collection("studentMemory").doc(studentId);
   const payload = { ...memory };
+
   if ("facts" in payload) {
-    payload.facts = sanitizeFactsObject(payload.facts);
+    const nextFacts = sanitizeFactsObject(payload.facts);
+    const snap = await docRef.get();
+    const prevFacts = snap.exists ? sanitizeFactsObject(snap.data()?.facts) : {};
+
+    const mergedFactsUpdate = { ...nextFacts };
+    for (const prevKey of Object.keys(prevFacts)) {
+      if (!(prevKey in nextFacts)) {
+        mergedFactsUpdate[prevKey] = admin.firestore.FieldValue.delete();
+      }
+    }
+
+    payload.facts = mergedFactsUpdate;
   }
 
-  await admin
-    .firestore()
-    .collection("studentMemory")
-    .doc(studentId)
-    .set(payload, { merge: true });
+  await docRef.set(payload, { merge: true });
 }

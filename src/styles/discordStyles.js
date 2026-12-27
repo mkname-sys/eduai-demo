@@ -220,6 +220,8 @@ const styles = {
     color: "#f4f4f5",
     maxWidth: "680px",
     whiteSpace: "pre-line",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
     animation: "slideUp 0.2s ease"
   },
 
@@ -234,6 +236,8 @@ const styles = {
     color: "#e4e4e7",
     maxWidth: "680px",
     whiteSpace: "pre-line",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
     animation: "slideUp 0.2s ease"
   },
 
@@ -263,12 +267,18 @@ const styles = {
     minHeight: "48px",
     background: "#12141a",
     border: "1px solid #242832",
-    borderRadius: "24px",
+    borderRadius: "20px",
     padding: "12px 18px",
     color: "#ffffff",
     fontSize: "14px",
+    lineHeight: "1.45",
     outline: "none",
-    boxSizing: "border-box"
+    boxSizing: "border-box",
+    resize: "none",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    overflowY: "hidden"
   },
 
   scrollButton: {
@@ -331,24 +341,31 @@ const styles = {
 
   composerBar: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-end",
     gap: "10px",
     maxWidth: "860px",
     margin: "0 auto",
     background: "#12141a",
     border: "1px solid #242832",
-    borderRadius: "24px",
+    borderRadius: "20px",
     padding: "6px 8px 6px 18px"
   },
 
   composerInput: {
     flex: 1,
+    minWidth: 0,
     background: "transparent",
     border: "none",
     color: "#ffffff",
     fontSize: "14px",
+    lineHeight: "1.45",
     padding: "8px 0",
-    outline: "none"
+    outline: "none",
+    resize: "none",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    overflowY: "hidden"
   },
 
   sendButton: {
@@ -361,7 +378,8 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0
+    flexShrink: 0,
+    alignSelf: "flex-end"
   }
 };
 

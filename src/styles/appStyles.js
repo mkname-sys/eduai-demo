@@ -1,3 +1,4 @@
+// src/styles/appStyles.js
 export const colors = {
   bgSidebar: "#0D0D0F",
   bgWorkspace: "#141417",
@@ -38,8 +39,16 @@ export const spacing = {
   radiusPill: "9999px"
 };
 
+export function resizeTextarea(el, maxHeight = 160) {
+  if (!el) return;
+  el.style.height = "auto";
+  const nextHeight = Math.min(el.scrollHeight, maxHeight);
+  el.style.height = `${Math.max(nextHeight, 24)}px`;
+  el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+}
+
 export const appStyles = {
-// Shell & Sidebar Layout (Restored full-height sidebar)
+  // Shell & Sidebar Layout
   shell: {
     display: "flex",
     height: "100dvh",
@@ -220,15 +229,15 @@ export const appStyles = {
     letterSpacing: "0.04em"
   },
 
-  // Inputs & Buttons
-composerBox: {
+  // Shared Auto-Expanding Composer & Textarea
+  composerBox: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-end",
     gap: "10px",
     backgroundColor: colors.bgElevated,
     border: `1px solid ${colors.borderStrong}`,
-    borderRadius: spacing.radiusPill,
-    padding: "6px 6px 6px 18px",
+    borderRadius: "20px",
+    padding: "8px 8px 8px 18px",
     marginTop: "auto",
     marginBottom: "14px",
     position: "sticky",
@@ -245,7 +254,13 @@ composerBox: {
     color: colors.textPrimary,
     fontSize: typography.body,
     fontFamily: typography.fontSans,
-    padding: "6px 0"
+    lineHeight: 1.45,
+    padding: "5px 0",
+    resize: "none",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    overflowY: "hidden"
   },
   primaryButton: {
     width: "36px",

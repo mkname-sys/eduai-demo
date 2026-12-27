@@ -1,7 +1,13 @@
-// TeacherContentChat.jsx
+// src/components/TeacherContentChat.jsx
 import { useState, useRef, useEffect } from "react";
 import { useParams, useLocation } from "react-router-dom";
-import { appStyles as styles, colors, spacing, typography } from "../styles/appStyles";
+import {
+  appStyles as styles,
+  colors,
+  spacing,
+  typography,
+  resizeTextarea
+} from "../styles/appStyles";
 
 const SUGGESTED_PROMPTS = [
   "Generate a Lesson Plan",
@@ -145,6 +151,10 @@ export default function TeacherContentChat() {
       : null;
 
   useEffect(() => {
+    resizeTextarea(composerInputRef.current, 160);
+  }, [input, activeTab?.id]);
+
+  useEffect(() => {
     const reopenTabId = location.state?.reopenTabId;
     if (!reopenTabId) return;
 
@@ -266,7 +276,6 @@ export default function TeacherContentChat() {
       const updated = prev.map((t) =>
         t.id === tabId ? { ...t, isOpen: false } : t
       );
-      // Drop closed empty tabs so localStorage never fills up with blank "New Tab" entries
       const cleaned = updated.filter(
         (t) => t.isOpen || (Array.isArray(t.versions) && t.versions.length > 0)
       );
@@ -330,6 +339,9 @@ export default function TeacherContentChat() {
     );
 
     setInput("");
+    if (composerInputRef.current) {
+      composerInputRef.current.style.height = "auto";
+    }
     setTimeout(() => composerInputRef.current?.focus(), 0);
   }
 
@@ -352,13 +364,10 @@ export default function TeacherContentChat() {
           };
         }
 
-        // If 1 version remains, clamp directly to index 0 so it cleanly becomes the active version
         let nextActiveIdx = 0;
         if (nextVersions.length > 1) {
           if (versionIndex < t.activeVersionIndex) {
             nextActiveIdx = t.activeVersionIndex - 1;
-          } else if (versionIndex === t.activeVersionIndex) {
-            nextActiveIdx = Math.min(versionIndex, nextVersions.length - 1);
           } else {
             nextActiveIdx = Math.min(t.activeVersionIndex, nextVersions.length - 1);
           }
@@ -444,6 +453,9 @@ export default function TeacherContentChat() {
     setLoadingTabId(targetTabId);
     if (!extraInstruction) {
       setInput("");
+      if (composerInputRef.current) {
+        composerInputRef.current.style.height = "auto";
+      }
     }
 
     try {
@@ -553,6 +565,8 @@ export default function TeacherContentChat() {
           font-size: 15.5px;
           line-height: 1.68;
           max-width: 820px;
+          overflow-wrap: anywhere;
+          word-break: break-word;
         }
         .eduai-inline-prose h1,
         .eduai-inline-prose h2 {
@@ -980,7 +994,9 @@ export default function TeacherContentChat() {
                 border: `1px solid ${colors.borderSubtle}`,
                 borderRadius: spacing.radiusMd,
                 padding: "8px 13px",
-                lineHeight: 1.45
+                lineHeight: 1.45,
+                overflowWrap: "anywhere",
+                wordBreak: "break-word"
               }}
             >
               {activeVersion.prompt}
@@ -1048,13 +1064,18 @@ export default function TeacherContentChat() {
 
       {/* Bottom Composer */}
       <div className="eduai-no-print" style={styles.composerBox}>
-        <input
+        <textarea
           ref={composerInputRef}
+          rows={1}
           style={styles.inputField}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            resizeTextarea(e.target, 160);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
               sendMessage();
             }
           }}

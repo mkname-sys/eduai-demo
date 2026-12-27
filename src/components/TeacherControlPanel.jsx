@@ -1,7 +1,7 @@
 // src/components/TeacherControlPanel.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { appStyles as styles } from "../styles/appStyles";
+import { appStyles as styles, resizeTextarea } from "../styles/appStyles";
 
 const DEFAULT_SETTINGS = {
   tone: "friendly",
@@ -38,6 +38,12 @@ export default function TeacherControlPanel() {
   const [sending, setSending] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [conversation, setConversation] = useState([]);
+
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    resizeTextarea(textareaRef.current, 160);
+  }, [message, loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,6 +92,9 @@ export default function TeacherControlPanel() {
     ]);
 
     setMessage("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
     setSending(true);
 
     try {
@@ -118,7 +127,7 @@ export default function TeacherControlPanel() {
             data?.confirmation ||
             data?.reply ||
             data?.message ||
-            "The class AI has been updated."
+            "Got it — I've updated your classroom AI settings."
         }
       ]);
     } catch (err) {
@@ -127,7 +136,7 @@ export default function TeacherControlPanel() {
         ...prev,
         {
           role: "assistant",
-          text: "I couldn't update the classroom configuration right now."
+          text: "I ran into a snag updating the classroom settings just now — mind trying that again?"
         }
       ]);
     } finally {
@@ -159,21 +168,35 @@ export default function TeacherControlPanel() {
               <div style={styles.messageRole}>
                 {msg.role === "teacher" ? "Teacher" : "EDUAI"}
               </div>
-              <div style={{ whiteSpace: "pre-line" }}>{msg.text}</div>
+              <div
+                style={{
+                  whiteSpace: "pre-line",
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word"
+                }}
+              >
+                {msg.text}
+              </div>
             </div>
           ))}
         </div>
       )}
 
       <div style={styles.composerBox}>
-        <input
+        <textarea
+          ref={textareaRef}
+          rows={1}
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => {
+            setMessage(e.target.value);
+            resizeTextarea(e.target, 160);
+          }}
           placeholder="Describe how you'd like your class AI to behave..."
           style={styles.inputField}
           disabled={sending}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
               sendMessage();
             }
           }}

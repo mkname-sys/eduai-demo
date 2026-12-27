@@ -4,6 +4,7 @@ import { collection, getDocs } from "firebase/firestore";
 import { db, auth } from "../firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import styles from "../styles/discordStyles.js";
+import { resizeTextarea } from "../styles/appStyles";
 
 const FALLBACK_STUDENT_CLASSES = [
   {
@@ -62,7 +63,9 @@ export default function StudentDashboard() {
   const [isTyping, setIsTyping] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
+
   const chatRef = useRef(null);
+  const textareaRef = useRef(null);
 
   const [studentId] = useState(() => {
     let id = localStorage.getItem("studentId");
@@ -72,6 +75,10 @@ export default function StudentDashboard() {
     }
     return id;
   });
+
+  useEffect(() => {
+    resizeTextarea(textareaRef.current, 160);
+  }, [input, loading, activeClass?.id]);
 
   useEffect(() => {
     if (chatRef.current) {
@@ -154,6 +161,9 @@ export default function StudentDashboard() {
 
     setMessages((prev) => ({ ...prev, [currentClassId]: updatedHistory }));
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
     setIsTyping(true);
 
     try {
@@ -206,7 +216,7 @@ export default function StudentDashboard() {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submitQuestion(input);
     }
@@ -417,9 +427,14 @@ export default function StudentDashboard() {
 
         <div style={styles.inputContainer}>
           <div style={styles.composerBar}>
-            <input
+            <textarea
+              ref={textareaRef}
+              rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                resizeTextarea(e.target, 160);
+              }}
               onKeyDown={handleKeyDown}
               placeholder={`Ask EDUAI anything in ${activeClass?.subject || "class"}...`}
               style={styles.composerInput}
