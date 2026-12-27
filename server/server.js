@@ -27,10 +27,25 @@ const DEMO_CLASS_IDS = new Set([
   "period3_digital_imaging"
 ]);
 
-async function isDemoClass(classId) {
-  if (!classId || classId === "global-hub") return true;
-  if (DEMO_CLASS_IDS.has(classId)) return true;
+const DEFAULT_CLASSROOM_RULES = {
+  tone: "friendly",
+  strictness: "medium",
+  teachingStyle: "step-by-step",
+  simplicity: "high-school",
+  blockedTopics: [],
+  customRules: []
+};
 
+const CASUAL_CHATTER_RX =
+  /^(hi+|hey+|hello+|yo+|sup|thanks?|thank you|ty|ok+|okay|cool|lol+|lmao+|idk|k|bye+)$/i;
+
+const QUESTION_START_RX =
+  /^(who|what|when|where|why|how|can|could|would|should|is|are|do|does|did|explain|quiz|help|define|compare|solve)\b/i;
+
+async function isDemoClass(classId) {
+  if (!classId || classId === "global-hub" || DEMO_CLASS_IDS.has(classId)) {
+    return true;
+  }
   const snap = await db.collection("classes").doc(classId).get();
   return snap.exists ? Boolean(snap.data()?.isDemo) : false;
 }
@@ -43,7 +58,9 @@ async function authorizeClassAccess(req, res, classId) {
   const authHeader = req.headers.authorization || "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) {
-    res.status(401).json({ error: "Authentication required for non-demo classroom data." });
+    res
+      .status(401)
+      .json({ error: "Authentication required for non-demo classroom data." });
     return { ok: false };
   }
 
@@ -57,26 +74,35 @@ async function authorizeClassAccess(req, res, classId) {
   }
 }
 
-// =============================================================
-// 🟦 1. STUDENT DASHBOARD — MULTI-CHANNEL TUTOR ROUTE
-// =============================================================
+function normalizeQuestionKey(text = "") {
+  return String(text)
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function isNoiseTopic(t = "") {
+  const clean = String(t).trim().toLowerCase();
+  return (
+    !clean ||
+    clean === "greeting" ||
+    clean === "blocked topic" ||
+    clean === "blocked"
+  );
+}
+
 app.post("/student-ai", async (req, res) => {
   try {
     const { message, studentId, classId } = req.body;
     const access = await authorizeClassAccess(req, res, classId);
     if (!access.ok) return;
 
-    let classroomRules = {
-      tone: "friendly",
-      strictness: "medium",
-      teachingStyle: "step-by-step",
-      simplicity: "high-school",
-      blockedTopics: [],
-      customRules: []
-    };
+    let classroomRules = { ...DEFAULT_CLASSROOM_RULES };
     let lastContext = {};
+    const hasClassDoc = classId && classId !== "global-hub";
 
-    if (classId && classId !== "global-hub") {
+    if (hasClassDoc) {
       const classSnap = await db.collection("classes").doc(classId).get();
       if (classSnap.exists) {
         classroomRules = {
@@ -111,7 +137,7 @@ app.post("/student-ai", async (req, res) => {
       lastContext
     );
 
-    if (classId && classId !== "global-hub" && result.mode !== "blocked") {
+    if (hasClassDoc && result.mode !== "blocked") {
       const activeLogs = await db
         .collection("classes")
         .doc(classId)
@@ -132,17 +158,15 @@ app.post("/student-ai", async (req, res) => {
     });
   } catch (err) {
     console.error("Student chat pipeline routing fault:", err);
-    res.status(500).json({ reply: "Connection channel encountered a hiccup. Try again." });
+    res
+      .status(500)
+      .json({ reply: "Connection channel encountered a hiccup. Try again." });
   }
 });
 
-// =============================================================
-// 🟩 2. TEACHER DASHBOARD — AI CONTENT CHAT ROUTE
-// =============================================================
 app.post("/ai", async (req, res) => {
   try {
     const { message, history = [], currentDocument = "" } = req.body;
-
     const result = await generateTeacherDocument({
       message,
       currentDocument,
@@ -157,22 +181,18 @@ app.post("/ai", async (req, res) => {
   } catch (error) {
     console.error("Teacher content route error:", error);
     res.status(500).json({
-      reply: "<p>Sorry, EDUAI content creation engine encountered an issue. Try again.</p>",
+      reply:
+        "<p>Sorry, EDUAI content creation engine encountered an issue. Try again.</p>",
       docAction: "new"
     });
   }
 });
 
-// =============================================================
-// 🟪 3. TEACHER DASHBOARD — CONTROL PANEL RULE OVERRIDES ROUTE
-// =============================================================
 app.post("/teacher/command", async (req, res) => {
   try {
     const { message, command, classId } = req.body;
     const access = await authorizeClassAccess(req, res, classId);
     if (!access.ok) return;
-
-    const teacherMessage = message || command || "";
 
     let effectiveSettings = {};
     if (classId) {
@@ -183,7 +203,7 @@ app.post("/teacher/command", async (req, res) => {
     }
 
     const result = await processTeacherCommand(
-      teacherMessage,
+      message || command || "",
       effectiveSettings,
       classId
     );
@@ -191,13 +211,12 @@ app.post("/teacher/command", async (req, res) => {
     res.json({ settings: result.settings, confirmation: result.confirmation });
   } catch (err) {
     console.error("Teacher control panel route error:", err);
-    res.status(500).json({ confirmation: "System failed to alter environment variables." });
+    res
+      .status(500)
+      .json({ confirmation: "System failed to alter environment variables." });
   }
 });
 
-// =============================================================
-// 🟧 4. TEACHER DATA PANEL — ANALYTICS ROUTE
-// =============================================================
 app.get("/teacher/data", async (req, res) => {
   try {
     const { classId } = req.query;
@@ -215,39 +234,15 @@ app.get("/teacher/data", async (req, res) => {
       .get();
 
     const rawLogs = logsSnap.docs.map((doc) => doc.data());
-
-    const normalizeQuestionKey = (text = "") =>
-      String(text)
-        .trim()
-        .toLowerCase()
-        .replace(/[?.!]+$/g, "")
-        .replace(/\s+/g, " ");
-
-    const isCasualChatter = (text = "") =>
-      /^(hi+|hey+|hello+|yo+|sup|thanks?|thank you|ty|ok+|okay|cool|lol+|lmao+|idk|k|bye+)$/i.test(
-        text.trim()
-      );
-
-    const isNoiseTopic = (t = "") => {
-      const clean = String(t).trim().toLowerCase();
-      return (
-        !clean ||
-        clean === "greeting" ||
-        clean === "blocked topic" ||
-        clean === "blocked"
-      );
-    };
-
     const questionMap = new Map();
     const topicMap = new Map();
     const struggleMap = new Map();
     const blockedMap = new Map();
     const hintCounter = {};
 
-    let totalInteractions = rawLogs.length;
     let blockedAttemptsCount = 0;
 
-    rawLogs.forEach((log) => {
+    for (const log of rawLogs) {
       const rawText = String(log.message || log.text || "").trim();
       const topic = String(log.topic || "General Study Guidance").trim();
       const isBlocked = log.mode === "blocked" || log.status === "blocked";
@@ -266,21 +261,18 @@ app.get("/teacher/data", async (req, res) => {
             count: 1
           });
         }
-        return;
+        continue;
       }
 
       const normalizedText = normalizeQuestionKey(rawText);
       const isActualQuestion =
         typeof log.isQuestion === "boolean"
           ? log.isQuestion
-          : rawText.endsWith("?") ||
-            /^(who|what|when|where|why|how|can|could|would|should|is|are|do|does|did|explain|quiz|help|define|compare|solve)\b/i.test(
-              normalizedText
-            );
+          : rawText.endsWith("?") || QUESTION_START_RX.test(normalizedText);
 
       if (
         isActualQuestion &&
-        !isCasualChatter(normalizedText) &&
+        !CASUAL_CHATTER_RX.test(normalizedText) &&
         normalizedText.length > 2 &&
         !isNoiseTopic(topic)
       ) {
@@ -297,11 +289,7 @@ app.get("/teacher/data", async (req, res) => {
 
       if (!isNoiseTopic(topic)) {
         topicMap.set(topic, (topicMap.get(topic) || 0) + 1);
-
-        if (
-          log.studentState === "confused" ||
-          log.studentState === "frustrated"
-        ) {
+        if (log.studentState === "confused" || log.studentState === "frustrated") {
           struggleMap.set(topic, (struggleMap.get(topic) || 0) + 1);
         }
       }
@@ -309,36 +297,28 @@ app.get("/teacher/data", async (req, res) => {
       if (log.hintType) {
         hintCounter[log.hintType] = (hintCounter[log.hintType] || 0) + 1;
       }
-    });
-
-    const topQuestions = Array.from(questionMap.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-
-    const topTopics = Array.from(topicMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([topic, count]) => ({ topic, count }));
-
-    const struggleTopics = Array.from(struggleMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
-      .map(([topic, count]) => ({ topic, count }));
-
-    const recentBlockedPrompts = Array.from(blockedMap.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
+    }
 
     res.json({
-      topQuestions,
-      topTopics,
-      struggleTopics,
-      recentBlockedPrompts,
+      topQuestions: Array.from(questionMap.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5),
+      topTopics: Array.from(topicMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([topic, count]) => ({ topic, count })),
+      struggleTopics: Array.from(struggleMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([topic, count]) => ({ topic, count })),
+      recentBlockedPrompts: Array.from(blockedMap.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5),
       hintUsageStats: Object.entries(hintCounter).map(([element, count]) => ({
         element,
         count
       })),
-      totalInteractions,
+      totalInteractions: rawLogs.length,
       blockedAttemptsCount
     });
   } catch (err) {
@@ -347,9 +327,6 @@ app.get("/teacher/data", async (req, res) => {
   }
 });
 
-// =============================================================
-// 🔍 5. LIGHTWEIGHT CONFIGURATION RETRIEVAL GATEWAY
-// =============================================================
 app.get("/teacher/settings", async (req, res) => {
   try {
     const { classId } = req.query;
@@ -360,22 +337,14 @@ app.get("/teacher/settings", async (req, res) => {
       const snap = await db.collection("classes").doc(classId).get();
       if (snap.exists) return res.json(snap.data().settings || {});
     }
-    res.json({
-      tone: "friendly",
-      strictness: "medium",
-      teachingStyle: "step-by-step",
-      simplicity: "high-school",
-      blockedTopics: [],
-      customRules: []
-    });
+    res.json({ ...DEFAULT_CLASSROOM_RULES });
   } catch (err) {
-    res.status(500).json({ error: "Failed to read configuration mapping states." });
+    res
+      .status(500)
+      .json({ error: "Failed to read configuration mapping states." });
   }
 });
 
-// =============================================================
-// 🟨 6. CLASS INFORMATION ROUTE
-// =============================================================
 app.get("/class/info", async (req, res) => {
   try {
     const { classId } = req.query;

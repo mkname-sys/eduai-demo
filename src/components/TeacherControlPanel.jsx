@@ -42,7 +42,7 @@ export default function TeacherControlPanel() {
   const textareaRef = useRef(null);
 
   useEffect(() => {
-    resizeTextarea(textareaRef.current, 160);
+    resizeTextarea(textareaRef.current, 140);
   }, [message, loading]);
 
   useEffect(() => {
@@ -83,14 +83,7 @@ export default function TeacherControlPanel() {
     const teacherMessage = message.trim();
     if (!teacherMessage || sending) return;
 
-    setConversation((prev) => [
-      ...prev,
-      {
-        role: "teacher",
-        text: teacherMessage
-      }
-    ]);
-
+    setConversation((prev) => [...prev, { role: "teacher", text: teacherMessage }]);
     setMessage("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -102,13 +95,8 @@ export default function TeacherControlPanel() {
         "https://eduai-api-iifp.onrender.com/teacher/command",
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            message: teacherMessage,
-            classId: activeClassId
-          })
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: teacherMessage, classId: activeClassId })
         }
       );
 
@@ -168,13 +156,7 @@ export default function TeacherControlPanel() {
               <div style={styles.messageRole}>
                 {msg.role === "teacher" ? "Teacher" : "EDUAI"}
               </div>
-              <div
-                style={{
-                  whiteSpace: "pre-line",
-                  overflowWrap: "anywhere",
-                  wordBreak: "break-word"
-                }}
-              >
+              <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
                 {msg.text}
               </div>
             </div>
@@ -189,7 +171,7 @@ export default function TeacherControlPanel() {
           value={message}
           onChange={(e) => {
             setMessage(e.target.value);
-            resizeTextarea(e.target, 160);
+            resizeTextarea(e.target, 140);
           }}
           placeholder="Describe how you'd like your class AI to behave..."
           style={styles.inputField}
@@ -213,8 +195,8 @@ export default function TeacherControlPanel() {
           aria-label="Send"
         >
           <svg
-            width="18"
-            height="18"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

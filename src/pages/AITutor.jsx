@@ -23,7 +23,7 @@ export default function AITutor({ id, studentId }) {
   const textareaRef = useRef(null);
 
   useEffect(() => {
-    resizeTextarea(textareaRef.current, 160);
+    resizeTextarea(textareaRef.current, 140);
   }, [input, loading]);
 
   useEffect(() => {
@@ -64,8 +64,7 @@ export default function AITutor({ id, studentId }) {
     const trimmed = input.trim();
     if (!trimmed || sending) return;
 
-    const userMsg = { role: "student", text: trimmed };
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, { role: "student", text: trimmed }]);
     setInput("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -84,21 +83,19 @@ export default function AITutor({ id, studentId }) {
         })
       });
 
-      if (!res.ok) {
-        throw new Error(`Request failed with status ${res.status}`);
-      }
-
+      if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
       const data = await res.json();
 
-      const aiMsg = {
-        role: "assistant",
-        text:
-          data.reply ||
-          data.response ||
-          "I'm sorry, I couldn't process that response from the AI network model core. Please try typing your question again!"
-      };
-
-      setMessages((prev) => [...prev, aiMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text:
+            data.reply ||
+            data.response ||
+            "I'm sorry, I couldn't process that response from the AI network model core. Please try typing your question again!"
+        }
+      ]);
     } catch (err) {
       console.error("Tutor request failed:", err);
       setMessages((prev) => [
@@ -131,11 +128,7 @@ export default function AITutor({ id, studentId }) {
           <div
             key={i}
             className={m.role === "student" ? "msg-student" : "msg-assistant"}
-            style={{
-              whiteSpace: "pre-line",
-              overflowWrap: "anywhere",
-              wordBreak: "break-word"
-            }}
+            style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
           >
             {m.text}
           </div>
@@ -148,7 +141,7 @@ export default function AITutor({ id, studentId }) {
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
-            resizeTextarea(e.target, 160);
+            resizeTextarea(e.target, 140);
           }}
           onKeyDown={handleKeyDown}
           placeholder="Ask the tutor anything..."
@@ -165,7 +158,7 @@ export default function AITutor({ id, studentId }) {
           onClick={sendMessage}
           disabled={sending || !input.trim()}
         >
-          {sending ? "Sending..." : "Send"}
+          {sending ? "..." : "↑"}
         </button>
       </div>
     </div>

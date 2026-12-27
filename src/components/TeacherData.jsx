@@ -15,37 +15,26 @@ const EMPTY_METRICS = {
   blockedAttemptsCount: 0
 };
 
+function normalizeList(rawList, keyName) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.map((item) =>
+    typeof item === "string"
+      ? { [keyName]: item, count: 1 }
+      : { [keyName]: item?.[keyName] || "", count: Number(item?.count) || 1 }
+  );
+}
+
 function normalizeMetrics(raw) {
   if (!raw || typeof raw !== "object") return EMPTY_METRICS;
 
   return {
-    topQuestions: Array.isArray(raw.topQuestions)
-      ? raw.topQuestions.map((item) =>
-          typeof item === "string"
-            ? { text: item, count: 1 }
-            : { text: item?.text || "", count: Number(item?.count) || 1 }
-        )
-      : [],
-    topTopics: Array.isArray(raw.topTopics)
-      ? raw.topTopics.map((item) =>
-          typeof item === "string"
-            ? { topic: item, count: 1 }
-            : { topic: item?.topic || "", count: Number(item?.count) || 1 }
-        )
-      : [],
-    struggleTopics: Array.isArray(raw.struggleTopics)
-      ? raw.struggleTopics.map((item) =>
-          typeof item === "string"
-            ? { topic: item, count: 1 }
-            : { topic: item?.topic || "", count: Number(item?.count) || 1 }
-        )
-      : [],
+    topQuestions: normalizeList(raw.topQuestions, "text"),
+    topTopics: normalizeList(raw.topTopics, "topic"),
+    struggleTopics: normalizeList(raw.struggleTopics, "topic"),
     recentBlockedPrompts: Array.isArray(raw.recentBlockedPrompts)
       ? raw.recentBlockedPrompts
       : [],
-    hintUsageStats: Array.isArray(raw.hintUsageStats)
-      ? raw.hintUsageStats
-      : [],
+    hintUsageStats: Array.isArray(raw.hintUsageStats) ? raw.hintUsageStats : [],
     totalInteractions: Number(raw.totalInteractions) || 0,
     blockedAttemptsCount: Number(raw.blockedAttemptsCount) || 0
   };
@@ -66,17 +55,11 @@ export default function TeacherData() {
 
     async function greetIfFirstTime() {
       if (!classId) return;
-
       try {
         const memRef = doc(db, "classes", classId);
         const memSnap = await getDoc(memRef);
-
         if (active && (!memSnap.exists() || !memSnap.data()?.firstTimeTeacherDataPanel)) {
-          await setDoc(
-            memRef,
-            { firstTimeTeacherDataPanel: true },
-            { merge: true }
-          );
+          await setDoc(memRef, { firstTimeTeacherDataPanel: true }, { merge: true });
         }
       } catch (err) {
         console.error("First-time data panel flag error:", err);
@@ -93,11 +76,8 @@ export default function TeacherData() {
     async (mode = "initial") => {
       if (!classId) return;
 
-      if (mode === "initial") {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
+      if (mode === "initial") setLoading(true);
+      else setRefreshing(true);
       setError("");
 
       try {
@@ -107,10 +87,7 @@ export default function TeacherData() {
           )}`,
           { cache: "no-store" }
         );
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         const data = await response.json();
         setMetrics(normalizeMetrics(data));
@@ -225,9 +202,7 @@ export default function TeacherData() {
             style={{
               ...styles.statValue,
               color:
-                metrics.blockedAttemptsCount > 0
-                  ? colors.statusBad
-                  : colors.statusGood
+                metrics.blockedAttemptsCount > 0 ? colors.statusBad : colors.statusGood
             }}
           >
             {metrics.blockedAttemptsCount}
@@ -269,9 +244,7 @@ export default function TeacherData() {
                   marginBottom: "8px"
                 }}
               >
-                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
-                  “{q.text}”
-                </span>
+                <span>“{q.text}”</span>
                 <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {q.count} {q.count === 1 ? "ask" : "asks"}
                 </span>
@@ -301,9 +274,7 @@ export default function TeacherData() {
                   color: colors.statusBad
                 }}
               >
-                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
-                  “{b.prompt}”
-                </span>
+                <span>“{b.prompt}”</span>
                 <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {b.count} {b.count === 1 ? "attempt" : "attempts"}
                 </span>
@@ -332,9 +303,7 @@ export default function TeacherData() {
                   marginBottom: "8px"
                 }}
               >
-                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
-                  {t.topic}
-                </span>
+                <span>{t.topic}</span>
                 <span style={{ color: colors.textSecondary, fontSize: "13px", flexShrink: 0 }}>
                   {t.count} {t.count === 1 ? "interaction" : "interactions"}
                 </span>
@@ -364,9 +333,7 @@ export default function TeacherData() {
                   color: colors.statusBad
                 }}
               >
-                <span style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
-                  {s.topic}
-                </span>
+                <span>{s.topic}</span>
                 <span style={{ fontSize: "13px", flexShrink: 0 }}>
                   {s.count} {s.count === 1 ? "flag" : "flags"}
                 </span>

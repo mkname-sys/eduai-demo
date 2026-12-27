@@ -63,6 +63,49 @@ function getNextTabNumber(openTabs) {
   return n;
 }
 
+function loadInitialTabs(storageKey) {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (!saved) return [createEmptyTab(1)];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [createEmptyTab(1)];
+
+    const normalized = parsed.map((t) => {
+      const migratedVersions = Array.isArray(t.versions)
+        ? t.versions
+        : Array.isArray(t.turns)
+        ? t.turns
+            .filter((turn) => turn.html)
+            .map((turn, idx) => ({
+              id: turn.id || `ver-${idx}`,
+              title: extractDocumentTitle(turn.html, t.title || `Draft ${idx + 1}`),
+              prompt: turn.prompt || "",
+              html: turn.html,
+              status: turn.status || "done"
+            }))
+        : [];
+
+      return {
+        id: t.id || `tab-${Date.now()}`,
+        title: t.title || "Untitled Draft",
+        versions: migratedVersions,
+        activeVersionIndex:
+          migratedVersions.length === 0
+            ? -1
+            : typeof t.activeVersionIndex === "number" && t.activeVersionIndex >= 0
+            ? Math.min(t.activeVersionIndex, migratedVersions.length - 1)
+            : migratedVersions.length - 1,
+        isOpen: t.isOpen !== false,
+        updatedAt: t.updatedAt || Date.now()
+      };
+    });
+
+    return normalized.some((t) => t.isOpen) ? normalized : [createEmptyTab(1)];
+  } catch {
+    return [createEmptyTab(1)];
+  }
+}
+
 export default function TeacherContentChat() {
   const { classId } = useParams();
   const location = useLocation();
@@ -70,65 +113,15 @@ export default function TeacherContentChat() {
 
   const [settings, setSettings] = useState(null);
   const [input, setInput] = useState("");
-  const [tabs, setTabs] = useState(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed.map((t) => {
-            const migratedVersions = Array.isArray(t.versions)
-              ? t.versions
-              : Array.isArray(t.turns)
-              ? t.turns
-                  .filter((turn) => turn.html)
-                  .map((turn, idx) => ({
-                    id: turn.id || `ver-${idx}`,
-                    title: extractDocumentTitle(turn.html, t.title || `Draft ${idx + 1}`),
-                    prompt: turn.prompt || "",
-                    html: turn.html,
-                    status: turn.status || "done"
-                  }))
-              : [];
-
-            return {
-              id: t.id || `tab-${Date.now()}`,
-              title: t.title || "Untitled Draft",
-              versions: migratedVersions,
-              activeVersionIndex:
-                migratedVersions.length === 0
-                  ? -1
-                  : typeof t.activeVersionIndex === "number" &&
-                    t.activeVersionIndex >= 0
-                  ? Math.min(t.activeVersionIndex, migratedVersions.length - 1)
-                  : migratedVersions.length - 1,
-              isOpen: t.isOpen !== false,
-              updatedAt: t.updatedAt || Date.now()
-            };
-          });
-
-          const hasOpen = normalized.some((t) => t.isOpen);
-          return hasOpen ? normalized : [createEmptyTab(1)];
-        }
-      }
-    } catch {
-      // ignore storage read errors
-    }
-    return [createEmptyTab(1)];
-  });
-
+  const [tabs, setTabs] = useState(() => loadInitialTabs(storageKey));
   const [activeTabId, setActiveTabId] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        const firstOpen = Array.isArray(parsed) && parsed.find((t) => t.isOpen);
-        if (firstOpen) return firstOpen.id;
-      }
+      const parsed = saved ? JSON.parse(saved) : null;
+      return Array.isArray(parsed) ? parsed.find((t) => t.isOpen)?.id || null : null;
     } catch {
-      // ignore
+      return null;
     }
-    return null;
   });
   const [loadingTabId, setLoadingTabId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -138,20 +131,17 @@ export default function TeacherContentChat() {
   const composerInputRef = useRef(null);
 
   const openTabs = tabs.filter((t) => t.isOpen);
-  const activeTab =
-    openTabs.find((t) => t.id === activeTabId) || openTabs[0] || null;
+  const activeTab = openTabs.find((t) => t.id === activeTabId) || openTabs[0] || null;
   const isLoading = Boolean(activeTab && loadingTabId === activeTab.id);
 
   const versions = activeTab?.versions || [];
   const activeVersion =
-    activeTab &&
-    activeTab.activeVersionIndex >= 0 &&
-    versions[activeTab.activeVersionIndex]
+    activeTab && activeTab.activeVersionIndex >= 0 && versions[activeTab.activeVersionIndex]
       ? versions[activeTab.activeVersionIndex]
       : null;
 
   useEffect(() => {
-    resizeTextarea(composerInputRef.current, 160);
+    resizeTextarea(composerInputRef.current, 140);
   }, [input, activeTab?.id]);
 
   useEffect(() => {
@@ -159,8 +149,7 @@ export default function TeacherContentChat() {
     if (!reopenTabId) return;
 
     setTabs((prev) => {
-      const targetExists = prev.some((t) => t.id === reopenTabId);
-      if (!targetExists) return prev;
+      if (!prev.some((t) => t.id === reopenTabId)) return prev;
       return prev.map((t) => {
         if (t.id !== reopenTabId) return t;
         const len = t.versions?.length || 0;
@@ -170,11 +159,7 @@ export default function TeacherContentChat() {
             : typeof t.activeVersionIndex === "number" && t.activeVersionIndex >= 0
             ? Math.min(t.activeVersionIndex, len - 1)
             : len - 1;
-        return {
-          ...t,
-          isOpen: true,
-          activeVersionIndex: nextIdx
-        };
+        return { ...t, isOpen: true, activeVersionIndex: nextIdx };
       });
     });
     setActiveTabId(reopenTabId);
@@ -188,17 +173,14 @@ export default function TeacherContentChat() {
       setTabs((prev) => {
         const filtered = prev.filter((t) => t.id !== deletedTabId);
         const openRemaining = filtered.filter((t) => t.isOpen);
-
         if (openRemaining.length === 0) {
           const fresh = createEmptyTab(1);
           setActiveTabId(fresh.id);
           return [...filtered, fresh];
         }
-
         if (activeTabId === deletedTabId) {
           setActiveTabId(openRemaining[openRemaining.length - 1].id);
         }
-
         return filtered;
       });
     }
@@ -224,44 +206,32 @@ export default function TeacherContentChat() {
 
   useEffect(() => {
     async function loadClassData() {
-      await fetch(
-        `https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`
-      );
-
+      await fetch(`https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`);
       const settingsRes = await fetch(
         `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
       );
-      const settingsData = await settingsRes.json();
-      setSettings(settingsData);
+      setSettings(await settingsRes.json());
     }
-
     loadClassData();
   }, [classId]);
 
   useEffect(() => {
-    if (viewBoxRef.current) {
-      viewBoxRef.current.scrollTop = 0;
-    }
+    if (viewBoxRef.current) viewBoxRef.current.scrollTop = 0;
   }, [activeTab?.id, activeTab?.activeVersionIndex]);
 
   useEffect(() => {
     function handleOutsideClick(event) {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(event.target)
-      ) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target)) {
         setMenuOpen(false);
       }
     }
-
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
   function handleNewTab() {
     setTabs((prev) => {
-      const currentOpen = prev.filter((t) => t.isOpen);
-      const nextTab = createEmptyTab(getNextTabNumber(currentOpen));
+      const nextTab = createEmptyTab(getNextTabNumber(prev.filter((t) => t.isOpen)));
       setActiveTabId(nextTab.id);
       return [...prev, nextTab];
     });
@@ -271,26 +241,20 @@ export default function TeacherContentChat() {
   function handleCloseTab(e, tabId) {
     e.stopPropagation();
     setMenuOpen(false);
-
     setTabs((prev) => {
-      const updated = prev.map((t) =>
-        t.id === tabId ? { ...t, isOpen: false } : t
-      );
+      const updated = prev.map((t) => (t.id === tabId ? { ...t, isOpen: false } : t));
       const cleaned = updated.filter(
         (t) => t.isOpen || (Array.isArray(t.versions) && t.versions.length > 0)
       );
       const remainingOpen = cleaned.filter((t) => t.isOpen);
-
       if (remainingOpen.length === 0) {
         const fresh = createEmptyTab(1);
         setActiveTabId(fresh.id);
         return [...cleaned, fresh];
       }
-
       if (activeTab?.id === tabId) {
         setActiveTabId(remainingOpen[remainingOpen.length - 1].id);
       }
-
       return cleaned;
     });
   }
@@ -308,20 +272,16 @@ export default function TeacherContentChat() {
           : t
       )
     );
-    if (viewBoxRef.current) {
-      viewBoxRef.current.scrollTop = 0;
-    }
+    if (viewBoxRef.current) viewBoxRef.current.scrollTop = 0;
   }
 
   function handleAddVersionSlot() {
     if (!activeTab || isLoading) return;
-    const baseHtml = activeVersion?.html || "";
-    const newVerId = `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const draftVersion = {
-      id: newVerId,
+      id: `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: activeTab.title,
       prompt: "",
-      html: baseHtml,
+      html: activeVersion?.html || "",
       status: "done"
     };
 
@@ -339,9 +299,7 @@ export default function TeacherContentChat() {
     );
 
     setInput("");
-    if (composerInputRef.current) {
-      composerInputRef.current.style.height = "auto";
-    }
+    if (composerInputRef.current) composerInputRef.current.style.height = "auto";
     setTimeout(() => composerInputRef.current?.focus(), 0);
   }
 
@@ -353,7 +311,6 @@ export default function TeacherContentChat() {
       prev.map((t) => {
         if (t.id !== activeTab.id) return t;
         const nextVersions = t.versions.filter((_, idx) => idx !== versionIndex);
-
         if (nextVersions.length === 0) {
           return {
             ...t,
@@ -366,11 +323,10 @@ export default function TeacherContentChat() {
 
         let nextActiveIdx = 0;
         if (nextVersions.length > 1) {
-          if (versionIndex < t.activeVersionIndex) {
-            nextActiveIdx = t.activeVersionIndex - 1;
-          } else {
-            nextActiveIdx = Math.min(t.activeVersionIndex, nextVersions.length - 1);
-          }
+          nextActiveIdx =
+            versionIndex < t.activeVersionIndex
+              ? t.activeVersionIndex - 1
+              : Math.min(t.activeVersionIndex, nextVersions.length - 1);
         }
 
         const chosenVersion = nextVersions[nextActiveIdx];
@@ -383,10 +339,7 @@ export default function TeacherContentChat() {
         };
       })
     );
-
-    if (viewBoxRef.current) {
-      viewBoxRef.current.scrollTop = 0;
-    }
+    if (viewBoxRef.current) viewBoxRef.current.scrollTop = 0;
   }
 
   async function sendMessage(extraInstruction = null) {
@@ -395,7 +348,6 @@ export default function TeacherContentChat() {
     if (!rawText) return;
 
     setMenuOpen(false);
-
     let targetTab = activeTab;
     if (!targetTab) {
       targetTab = createEmptyTab(1);
@@ -430,12 +382,9 @@ export default function TeacherContentChat() {
       prev.map((t) => {
         if (t.id !== targetTabId) return t;
         if (isReplacingEmptyDraftSlot) {
-          const updatedVersions = t.versions.map((v) =>
-            v.id === versionId ? pendingVersion : v
-          );
           return {
             ...t,
-            versions: updatedVersions,
+            versions: t.versions.map((v) => (v.id === versionId ? pendingVersion : v)),
             updatedAt: Date.now()
           };
         }
@@ -453,9 +402,7 @@ export default function TeacherContentChat() {
     setLoadingTabId(targetTabId);
     if (!extraInstruction) {
       setInput("");
-      if (composerInputRef.current) {
-        composerInputRef.current.style.height = "auto";
-      }
+      if (composerInputRef.current) composerInputRef.current.style.height = "auto";
     }
 
     try {
@@ -478,23 +425,13 @@ export default function TeacherContentChat() {
         prev.map((t) => {
           if (t.id !== targetTabId) return t;
           const resolvedHtml = nextHtml || baseHtml || "<p>No content returned.</p>";
-          const newTitle = nextHtml
-            ? extractDocumentTitle(nextHtml, t.title)
-            : t.title;
-
+          const newTitle = nextHtml ? extractDocumentTitle(nextHtml, t.title) : t.title;
           const updatedVersions = t.versions.map((v) =>
             v.id === versionId
-              ? {
-                  ...v,
-                  title: newTitle,
-                  html: resolvedHtml,
-                  status: "done"
-                }
+              ? { ...v, title: newTitle, html: resolvedHtml, status: "done" }
               : v
           );
-
           const activeIdx = updatedVersions.findIndex((v) => v.id === versionId);
-
           return {
             ...t,
             title: newTitle,
@@ -508,18 +445,17 @@ export default function TeacherContentChat() {
       setTabs((prev) =>
         prev.map((t) => {
           if (t.id !== targetTabId) return t;
-          const updatedVersions = t.versions.map((v) =>
-            v.id === versionId
-              ? {
-                  ...v,
-                  html: baseHtml || "<p>Could not reach EDUAI right now.</p>",
-                  status: "error"
-                }
-              : v
-          );
           return {
             ...t,
-            versions: updatedVersions
+            versions: t.versions.map((v) =>
+              v.id === versionId
+                ? {
+                    ...v,
+                    html: baseHtml || "<p>Could not reach EDUAI right now.</p>",
+                    status: "error"
+                  }
+                : v
+            )
           };
         })
       );
@@ -528,23 +464,12 @@ export default function TeacherContentChat() {
     }
   }
 
-  function handleExportPdf() {
-    setMenuOpen(false);
-    window.print();
-  }
-
   return (
     <div style={styles.workspaceInner}>
       <style>{`
         @keyframes eduaiDotBounce {
-          0%, 80%, 100% {
-            transform: translateY(0);
-            opacity: 0.35;
-          }
-          40% {
-            transform: translateY(-4px);
-            opacity: 1;
-          }
+          0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+          40% { transform: translateY(-4px); opacity: 1; }
         }
         .eduai-thinking-dot {
           display: inline-block;
@@ -554,12 +479,8 @@ export default function TeacherContentChat() {
           background-color: currentColor;
           animation: eduaiDotBounce 1.2s infinite ease-in-out;
         }
-        .eduai-thinking-dot:nth-child(2) {
-          animation-delay: 0.15s;
-        }
-        .eduai-thinking-dot:nth-child(3) {
-          animation-delay: 0.3s;
-        }
+        .eduai-thinking-dot:nth-child(2) { animation-delay: 0.15s; }
+        .eduai-thinking-dot:nth-child(3) { animation-delay: 0.3s; }
         .eduai-inline-prose {
           color: ${colors.textPrimary};
           font-size: 15.5px;
@@ -568,8 +489,7 @@ export default function TeacherContentChat() {
           overflow-wrap: anywhere;
           word-break: break-word;
         }
-        .eduai-inline-prose h1,
-        .eduai-inline-prose h2 {
+        .eduai-inline-prose h1, .eduai-inline-prose h2 {
           font-size: 21px;
           font-weight: 600;
           letter-spacing: -0.015em;
@@ -582,18 +502,9 @@ export default function TeacherContentChat() {
           color: ${colors.textPrimary};
           margin: 16px 0 6px;
         }
-        .eduai-inline-prose p {
-          margin: 0 0 12px;
-          color: ${colors.textPrimary};
-        }
-        .eduai-inline-prose ul,
-        .eduai-inline-prose ol {
-          margin: 0 0 14px;
-          padding-left: 22px;
-        }
-        .eduai-inline-prose li {
-          margin-bottom: 8px;
-        }
+        .eduai-inline-prose p { margin: 0 0 12px; color: ${colors.textPrimary}; }
+        .eduai-inline-prose ul, .eduai-inline-prose ol { margin: 0 0 14px; padding-left: 22px; }
+        .eduai-inline-prose li { margin-bottom: 8px; }
         .eduai-inline-prose blockquote {
           margin: 14px 0;
           padding: 12px 16px;
@@ -602,61 +513,21 @@ export default function TeacherContentChat() {
           border-radius: 0 ${spacing.radiusMd} ${spacing.radiusMd} 0;
           color: ${colors.textPrimary};
         }
-
         @media print {
-          @page {
-            margin: 0.6in;
+          @page { margin: 0.6in; }
+          html, body, #root { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #ffffff !important; }
+          aside, nav, .eduai-no-print { display: none !important; }
+          div { overflow: visible !important; height: auto !important; max-height: none !important; box-shadow: none !important; }
+          .eduai-inline-prose, .eduai-inline-prose h1, .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote {
+            color: #111111 !important; background: transparent !important; max-width: 100% !important;
           }
-
-          html,
-          body,
-          #root {
-            height: auto !important;
-            min-height: 0 !important;
-            overflow: visible !important;
-            background: #ffffff !important;
-          }
-
-          aside,
-          nav,
-          .eduai-no-print {
-            display: none !important;
-          }
-
-          div {
-            overflow: visible !important;
-            height: auto !important;
-            max-height: none !important;
-            box-shadow: none !important;
-          }
-
-          .eduai-inline-prose,
-          .eduai-inline-prose h1,
-          .eduai-inline-prose h2,
-          .eduai-inline-prose h3,
-          .eduai-inline-prose p,
-          .eduai-inline-prose li,
-          .eduai-inline-prose blockquote {
-            color: #111111 !important;
-            background: transparent !important;
-            max-width: 100% !important;
-          }
-
-          .eduai-inline-prose blockquote {
-            border-left-color: #111111 !important;
-          }
-
-          .eduai-inline-prose h2,
-          .eduai-inline-prose h3,
-          .eduai-inline-prose p,
-          .eduai-inline-prose li,
-          .eduai-inline-prose blockquote {
+          .eduai-inline-prose blockquote { border-left-color: #111111 !important; }
+          .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote {
             break-inside: avoid;
           }
         }
       `}</style>
 
-      {/* Top Browser-Style Tab Strip */}
       <div
         className="eduai-no-print"
         style={{
@@ -669,14 +540,7 @@ export default function TeacherContentChat() {
           flexShrink: 0
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            overflowX: "auto"
-          }}
-        >
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", overflowX: "auto" }}>
           {openTabs.map((tab) => {
             const isCurrent = tab.id === activeTab?.id;
             return (
@@ -695,15 +559,12 @@ export default function TeacherContentChat() {
                   padding: "6px 12px",
                   borderRadius: spacing.radiusMd,
                   backgroundColor: isCurrent ? colors.bgElevated : "transparent",
-                  border: `1px solid ${
-                    isCurrent ? colors.borderStrong : "transparent"
-                  }`,
+                  border: `1px solid ${isCurrent ? colors.borderStrong : "transparent"}`,
                   color: isCurrent ? colors.textPrimary : colors.textSecondary,
                   fontSize: typography.bodySm,
                   fontWeight: isCurrent ? 600 : 400,
                   cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  transition: "background-color 0.15s ease, color 0.15s ease"
+                  whiteSpace: "nowrap"
                 }}
               >
                 <span>{tab.title}</span>
@@ -750,7 +611,6 @@ export default function TeacherContentChat() {
           </button>
         </div>
 
-        {/* Selective Action Menu */}
         {activeVersion?.html && (
           <div ref={menuContainerRef} style={{ position: "relative", flexShrink: 0 }}>
             <button
@@ -762,9 +622,7 @@ export default function TeacherContentChat() {
                 width: "30px",
                 height: "30px",
                 borderRadius: spacing.radiusSm,
-                border: `1px solid ${
-                  menuOpen ? colors.borderStrong : colors.borderSubtle
-                }`,
+                border: `1px solid ${menuOpen ? colors.borderStrong : colors.borderSubtle}`,
                 backgroundColor: menuOpen ? colors.bgHover : colors.bgElevated,
                 color: colors.textPrimary,
                 display: "inline-flex",
@@ -773,13 +631,7 @@ export default function TeacherContentChat() {
                 cursor: "pointer"
               }}
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="12" cy="5" r="2" />
                 <circle cx="12" cy="12" r="2" />
                 <circle cx="12" cy="19" r="2" />
@@ -823,17 +675,10 @@ export default function TeacherContentChat() {
                       fontFamily: typography.fontSans,
                       cursor: "pointer"
                     }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = colors.bgHover;
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = "transparent";
-                    }}
                   >
                     {action.label}
                   </button>
                 ))}
-
                 <div
                   style={{
                     height: "1px",
@@ -841,11 +686,13 @@ export default function TeacherContentChat() {
                     margin: "4px 6px"
                   }}
                 />
-
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={handleExportPdf}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    window.print();
+                  }}
                   style={{
                     width: "100%",
                     textAlign: "left",
@@ -858,12 +705,6 @@ export default function TeacherContentChat() {
                     fontFamily: typography.fontSans,
                     cursor: "pointer"
                   }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = colors.bgHover;
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = "transparent";
-                  }}
                 >
                   Export PDF
                 </button>
@@ -873,7 +714,6 @@ export default function TeacherContentChat() {
         )}
       </div>
 
-      {/* Prompt-Labeled Version Strip + Add Version Button */}
       {versions.length > 0 && (
         <div
           className="eduai-no-print"
@@ -900,9 +740,7 @@ export default function TeacherContentChat() {
                   gap: "6px",
                   backgroundColor: isSelected ? "#3b82f6" : "transparent",
                   color: isSelected ? "#ffffff" : colors.textSecondary,
-                  border: `1px solid ${
-                    isSelected ? "#60a5fa" : colors.borderSubtle
-                  }`,
+                  border: `1px solid ${isSelected ? "#60a5fa" : colors.borderSubtle}`,
                   borderRadius: spacing.radiusPill,
                   padding: "3px 10px",
                   fontSize: "12px",
@@ -911,13 +749,7 @@ export default function TeacherContentChat() {
                   maxWidth: "220px"
                 }}
               >
-                <span
-                  style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap"
-                  }}
-                >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {labelText}
                 </span>
                 <button
@@ -968,7 +800,6 @@ export default function TeacherContentChat() {
         </div>
       )}
 
-      {/* Active Version View */}
       {activeVersion ? (
         <div
           ref={viewBoxRef}
@@ -995,8 +826,7 @@ export default function TeacherContentChat() {
                 borderRadius: spacing.radiusMd,
                 padding: "8px 13px",
                 lineHeight: 1.45,
-                overflowWrap: "anywhere",
-                wordBreak: "break-word"
+                overflowWrap: "anywhere"
               }}
             >
               {activeVersion.prompt}
@@ -1015,13 +845,7 @@ export default function TeacherContentChat() {
               }}
             >
               <span>Thinking</span>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px"
-                }}
-              >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
                 <span className="eduai-thinking-dot" />
                 <span className="eduai-thinking-dot" />
                 <span className="eduai-thinking-dot" />
@@ -1046,7 +870,6 @@ export default function TeacherContentChat() {
           }}
         >
           <h2 style={styles.heroPromptHeading}>What would you like to create?</h2>
-
           <div style={styles.suggestionGrid}>
             {SUGGESTED_PROMPTS.map((prompt) => (
               <button
@@ -1062,7 +885,6 @@ export default function TeacherContentChat() {
         </div>
       )}
 
-      {/* Bottom Composer */}
       <div className="eduai-no-print" style={styles.composerBox}>
         <textarea
           ref={composerInputRef}
@@ -1071,7 +893,7 @@ export default function TeacherContentChat() {
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
-            resizeTextarea(e.target, 160);
+            resizeTextarea(e.target, 140);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1096,8 +918,8 @@ export default function TeacherContentChat() {
             </span>
           ) : (
             <svg
-              width="18"
-              height="18"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

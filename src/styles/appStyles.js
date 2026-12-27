@@ -39,16 +39,15 @@ export const spacing = {
   radiusPill: "9999px"
 };
 
-export function resizeTextarea(el, maxHeight = 160) {
+export function resizeTextarea(el, maxHeight = 140) {
   if (!el) return;
   el.style.height = "auto";
   const nextHeight = Math.min(el.scrollHeight, maxHeight);
-  el.style.height = `${Math.max(nextHeight, 24)}px`;
+  el.style.height = `${Math.max(nextHeight, 22)}px`;
   el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
 export const appStyles = {
-  // Shell & Sidebar Layout
   shell: {
     display: "flex",
     height: "100dvh",
@@ -67,7 +66,6 @@ export const appStyles = {
     alignSelf: "stretch",
     backgroundColor: colors.bgSidebar,
     borderRight: `1px solid ${colors.borderSubtle}`,
-    borderRadius: "0",
     padding: "20px 14px",
     display: "flex",
     flexDirection: "column",
@@ -89,13 +87,11 @@ export const appStyles = {
     maxWidth: spacing.contentMaxWidth,
     minHeight: "100%",
     margin: "0 auto",
-    padding: "28px 28px 28px",
+    padding: "24px 28px 24px",
     display: "flex",
     flexDirection: "column",
     boxSizing: "border-box"
   },
-
-  // Navigation & History
   brandTitle: {
     color: colors.textPrimary,
     fontSize: typography.titleMd,
@@ -149,19 +145,8 @@ export const appStyles = {
     paddingTop: "14px",
     borderTop: `1px solid ${colors.borderSubtle}`
   },
-  historyItem: {
-    padding: "8px 12px",
-    borderRadius: spacing.radiusSm,
-    color: colors.textSecondary,
-    fontSize: typography.bodySm,
-    marginBottom: "4px",
-    cursor: "pointer",
-    backgroundColor: "transparent"
-  },
-
-  // Headers & Empty State
   pageHeader: {
-    marginBottom: "24px"
+    marginBottom: "20px"
   },
   pageTitle: {
     fontSize: typography.titleLg,
@@ -200,24 +185,11 @@ export const appStyles = {
     fontFamily: typography.fontSans,
     cursor: "pointer"
   },
-
-  // Surfaces, Document Canvas & Chat
-  canvasBox: {
-    backgroundColor: colors.bgElevated,
-    border: `1px solid ${colors.borderSubtle}`,
-    borderRadius: spacing.radiusMd,
-    padding: "20px",
-    minHeight: "220px",
-    marginBottom: "16px",
-    lineHeight: 1.65,
-    fontSize: typography.body,
-    color: colors.textPrimary
-  },
   messageRow: {
     backgroundColor: colors.bgElevated,
     border: `1px solid ${colors.borderSubtle}`,
     borderRadius: spacing.radiusMd,
-    padding: "14px 16px",
+    padding: "12px 16px",
     marginBottom: "10px"
   },
   messageRole: {
@@ -228,22 +200,20 @@ export const appStyles = {
     textTransform: "uppercase",
     letterSpacing: "0.04em"
   },
-
-  // Shared Auto-Expanding Composer & Textarea
   composerBox: {
     display: "flex",
-    alignItems: "flex-end",
-    gap: "10px",
+    alignItems: "center",
+    gap: "8px",
     backgroundColor: colors.bgElevated,
     border: `1px solid ${colors.borderStrong}`,
     borderRadius: "20px",
-    padding: "8px 8px 8px 18px",
+    padding: "4px 6px 4px 16px",
     marginTop: "auto",
-    marginBottom: "14px",
+    marginBottom: "8px",
     position: "sticky",
-    bottom: "16px",
+    bottom: "12px",
     zIndex: 10,
-    boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)"
+    boxShadow: "0 10px 24px rgba(0, 0, 0, 0.35)"
   },
   inputField: {
     flex: 1,
@@ -254,8 +224,8 @@ export const appStyles = {
     color: colors.textPrimary,
     fontSize: typography.body,
     fontFamily: typography.fontSans,
-    lineHeight: 1.45,
-    padding: "5px 0",
+    lineHeight: 1.4,
+    padding: "4px 0",
     resize: "none",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
@@ -263,8 +233,8 @@ export const appStyles = {
     overflowY: "hidden"
   },
   primaryButton: {
-    width: "36px",
-    height: "36px",
+    width: "32px",
+    height: "32px",
     borderRadius: "50%",
     backgroundColor: colors.accentPrimary,
     color: colors.accentText,
@@ -292,8 +262,6 @@ export const appStyles = {
     gap: "8px",
     alignItems: "center"
   },
-
-  // Analytics & Class Cards
   statsRow: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",

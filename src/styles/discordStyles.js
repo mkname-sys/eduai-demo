@@ -10,7 +10,6 @@ const styles = {
     overflow: "hidden",
     boxSizing: "border-box"
   },
-
   serverSidebar: {
     width: "68px",
     background: "#0c0d10",
@@ -22,7 +21,6 @@ const styles = {
     gap: "10px",
     flexShrink: 0
   },
-
   eduaiLogo: {
     fontSize: "16px",
     cursor: "pointer",
@@ -37,13 +35,11 @@ const styles = {
     color: "#f4f4f5",
     transition: "all 0.2s ease"
   },
-
   divider: {
     width: "28px",
     borderBottom: "1px solid #1f2229",
     margin: "2px 0"
   },
-
   serverIcon: {
     width: "42px",
     height: "42px",
@@ -59,7 +55,6 @@ const styles = {
     border: "1px solid #23262f",
     borderRadius: "999px"
   },
-
   channelSidebar: {
     width: "248px",
     background: "#0e1014",
@@ -71,7 +66,6 @@ const styles = {
     flexShrink: 0,
     boxSizing: "border-box"
   },
-
   serverTitle: {
     margin: 0,
     fontSize: "15px",
@@ -79,20 +73,17 @@ const styles = {
     color: "#ffffff",
     letterSpacing: "-0.01em"
   },
-
   serverSubtitle: {
     margin: "4px 0 12px 0",
     fontSize: "12px",
     color: "#71717a"
   },
-
   channelGroup: {
     display: "flex",
     flexDirection: "column",
     gap: "4px",
     marginTop: "10px"
   },
-
   channelItem: {
     padding: "9px 10px",
     borderRadius: "8px",
@@ -102,7 +93,6 @@ const styles = {
     fontWeight: "500",
     transition: "background 0.18s ease, color 0.18s ease"
   },
-
   userFooter: {
     position: "absolute",
     bottom: 0,
@@ -116,7 +106,6 @@ const styles = {
     gap: "10px",
     boxSizing: "border-box"
   },
-
   avatar: {
     width: "28px",
     height: "28px",
@@ -131,7 +120,6 @@ const styles = {
     color: "#ffffff",
     flexShrink: 0
   },
-
   chatViewport: {
     flex: 1,
     background: "#09090b",
@@ -140,7 +128,6 @@ const styles = {
     minHeight: 0,
     position: "relative"
   },
-
   topAppBar: {
     height: "52px",
     borderBottom: "1px solid #1b1e26",
@@ -152,31 +139,27 @@ const styles = {
     color: "#f4f4f5",
     flexShrink: 0
   },
-
   messageBox: {
     flex: 1,
     minHeight: 0,
     overflowY: "auto",
-    padding: "24px 28px",
+    padding: "24px 28px 16px",
     display: "flex",
     flexDirection: "column",
     gap: "18px"
   },
-
   sectionDivider: {
     textAlign: "center",
     color: "#71717a",
     fontSize: "12px",
     margin: "6px 0"
   },
-
   discordMessageRow: {
     display: "flex",
     gap: "14px",
     alignItems: "flex-start",
     animation: "fadeIn 0.25s ease"
   },
-
   msgAvatar: {
     width: "34px",
     height: "34px",
@@ -191,24 +174,20 @@ const styles = {
     border: "1px solid #272a33",
     flexShrink: 0
   },
-
   msgMetaRow: {
     display: "flex",
     alignItems: "center",
     gap: "8px"
   },
-
   msgAuthor: {
     color: "#f4f4f5",
     fontWeight: "600",
     fontSize: "14px"
   },
-
   msgTime: {
     color: "#71717a",
     fontSize: "12px"
   },
-
   msgBubble: {
     background: "#16181f",
     border: "1px solid #222630",
@@ -224,7 +203,6 @@ const styles = {
     wordBreak: "break-word",
     animation: "slideUp 0.2s ease"
   },
-
   msgBubbleAI: {
     background: "#101217",
     border: "1px solid #1e222b",
@@ -240,13 +218,11 @@ const styles = {
     wordBreak: "break-word",
     animation: "slideUp 0.2s ease"
   },
-
   typingDots: {
     display: "flex",
     gap: "5px",
     marginTop: "8px"
   },
-
   typingDot: {
     width: "6px",
     height: "6px",
@@ -254,50 +230,27 @@ const styles = {
     borderRadius: "50%",
     animation: "typingBlink 1.4s infinite ease-in-out"
   },
-
   inputContainer: {
-    padding: "14px 24px",
-    borderTop: "1px solid #1b1e26",
-    background: "#09090b",
+    padding: "6px 24px 16px",
+    background: "transparent",
     flexShrink: 0
   },
-
-  discordInput: {
-    width: "100%",
-    minHeight: "48px",
-    background: "#12141a",
-    border: "1px solid #242832",
-    borderRadius: "20px",
-    padding: "12px 18px",
-    color: "#ffffff",
-    fontSize: "14px",
-    lineHeight: "1.45",
-    outline: "none",
-    boxSizing: "border-box",
-    resize: "none",
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-    wordBreak: "break-word",
-    overflowY: "hidden"
-  },
-
   scrollButton: {
     position: "absolute",
-    bottom: "86px",
+    bottom: "80px",
     right: "28px",
     background: "#181a20",
     color: "#ffffff",
     border: "1px solid #2c303a",
     borderRadius: "999px",
-    width: "38px",
-    height: "38px",
-    fontSize: "17px",
+    width: "36px",
+    height: "36px",
+    fontSize: "16px",
     cursor: "pointer",
     boxShadow: "0 4px 14px rgba(0, 0, 0, 0.5)",
     transition: "transform 0.2s ease",
     zIndex: 10
   },
-
   emptyState: {
     flex: 1,
     display: "flex",
@@ -308,7 +261,6 @@ const styles = {
     margin: "0 auto",
     gap: "18px"
   },
-
   emptyTitle: {
     margin: 0,
     fontSize: "28px",
@@ -316,19 +268,16 @@ const styles = {
     color: "#ffffff",
     letterSpacing: "-0.02em"
   },
-
   emptySubtitle: {
     margin: "6px 0 0 0",
     fontSize: "14px",
     color: "#71717a"
   },
-
   promptRow: {
     display: "flex",
     flexWrap: "wrap",
     gap: "10px"
   },
-
   promptChip: {
     background: "#12141a",
     color: "#d4d4d8",
@@ -338,19 +287,18 @@ const styles = {
     fontSize: "13px",
     cursor: "pointer"
   },
-
   composerBar: {
     display: "flex",
-    alignItems: "flex-end",
-    gap: "10px",
+    alignItems: "center",
+    gap: "8px",
     maxWidth: "860px",
     margin: "0 auto",
-    background: "#12141a",
-    border: "1px solid #242832",
+    background: "#14161d",
+    border: "1px solid #282c37",
     borderRadius: "20px",
-    padding: "6px 8px 6px 18px"
+    padding: "4px 6px 4px 16px",
+    boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)"
   },
-
   composerInput: {
     flex: 1,
     minWidth: 0,
@@ -358,8 +306,8 @@ const styles = {
     border: "none",
     color: "#ffffff",
     fontSize: "14px",
-    lineHeight: "1.45",
-    padding: "8px 0",
+    lineHeight: "1.4",
+    padding: "4px 0",
     outline: "none",
     resize: "none",
     whiteSpace: "pre-wrap",
@@ -367,19 +315,17 @@ const styles = {
     wordBreak: "break-word",
     overflowY: "hidden"
   },
-
   sendButton: {
-    width: "34px",
-    height: "34px",
+    width: "30px",
+    height: "30px",
     borderRadius: "999px",
     border: "none",
     fontWeight: "700",
-    fontSize: "15px",
+    fontSize: "14px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
-    alignSelf: "flex-end"
+    flexShrink: 0
   }
 };
 
