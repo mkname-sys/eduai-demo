@@ -43,7 +43,7 @@ export function resizeTextarea(el, maxHeight = 140) {
   if (!el) return;
   el.style.height = "auto";
   const nextHeight = Math.min(el.scrollHeight, maxHeight);
-  el.style.height = `${Math.max(nextHeight, 20)}px`;
+  el.style.height = `${Math.max(nextHeight, 18)}px`;
   el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
@@ -204,22 +204,27 @@ export const appStyles = {
     display: "flex",
     alignItems: "center",
     gap: "8px",
+    width: "100%",
+    maxWidth: "680px",
     backgroundColor: colors.bgElevated,
     border: `1px solid ${colors.borderStrong}`,
     borderRadius: "16px",
-    padding: "2px 5px 2px 14px",
+    padding: "2px 4px 2px 14px",
     marginTop: "auto",
+    marginLeft: "auto",
+    marginRight: "auto",
     marginBottom: "6px",
     position: "sticky",
     bottom: "10px",
     zIndex: 10,
-    boxShadow: "0 10px 24px rgba(0, 0, 0, 0.35)"
+    boxShadow: "0 10px 24px rgba(0, 0, 0, 0.35)",
+    boxSizing: "border-box"
   },
   inputField: {
     flex: 1,
     minWidth: 0,
-    height: "20px",
-    minHeight: "20px",
+    height: "18px",
+    minHeight: "18px",
     margin: 0,
     backgroundColor: "transparent",
     border: "none",
@@ -227,17 +232,18 @@ export const appStyles = {
     color: colors.textPrimary,
     fontSize: typography.bodySm,
     fontFamily: typography.fontSans,
-    lineHeight: "20px",
+    lineHeight: "18px",
     padding: 0,
     resize: "none",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     wordBreak: "break-word",
-    overflowY: "hidden"
+    overflowY: "hidden",
+    boxSizing: "border-box"
   },
   primaryButton: {
-    width: "28px",
-    height: "28px",
+    width: "26px",
+    height: "26px",
     borderRadius: "50%",
     backgroundColor: colors.accentPrimary,
     color: colors.accentText,
