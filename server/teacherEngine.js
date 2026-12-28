@@ -47,8 +47,17 @@ const TOPIC_ALIASES = {
   "american history": "u.s. history"
 };
 
+function cleanExtractedTopic(raw = "") {
+  return String(raw)
+    .toLowerCase()
+    .replace(/\b(please|thank you|thanks|ty|for me|right now|today|in my class|in this class|for students|topic|topics)\b/gi, " ")
+    .replace(/[^a-z0-9.\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function normalizeTopicLabel(raw = "") {
-  const cleaned = String(raw).toLowerCase().trim().replace(/\s+/g, " ");
+  const cleaned = cleanExtractedTopic(raw);
   return TOPIC_ALIASES[cleaned] || cleaned;
 }
 
@@ -88,64 +97,113 @@ function keywordInterpret(message = "") {
   };
 
   if (
-    /reset all|reset settings|reset everything|clear configurations|factory reset/.test(lower)
+    /\b(reset all|reset settings|reset everything|clear configurations|factory reset)\b/.test(
+      lower
+    )
   ) {
     result.resetAll = true;
     return result;
   }
 
-  if (lower.includes("clear blocked topics") || lower.includes("unblock all")) {
+  if (/\b(clear blocked topics|unblock all|remove all blocked)\b/.test(lower)) {
     result.clearBlockedTopics = true;
   }
-  if (lower.includes("clear custom rules") || lower.includes("clear rules")) {
+  if (/\b(clear custom rules|clear rules|remove all rules)\b/.test(lower)) {
     result.clearCustomRules = true;
   }
 
-  if (/be friendly|warm tone|encouraging/.test(lower)) result.tone = "friendly";
-  else if (/be neutral|unbiased tone/.test(lower)) result.tone = "neutral";
-  else if (/strict tone/.test(lower)) result.tone = "strict";
+  if (/\b(friendly|warm tone|encouraging|nicer)\b/.test(lower)) result.tone = "friendly";
+  else if (/\b(neutral|unbiased tone|objective)\b/.test(lower)) result.tone = "neutral";
+  else if (/\b(strict tone|formal)\b/.test(lower)) result.tone = "strict";
 
-  if (/be strict|more strict|challenge students|higher expectations/.test(lower)) {
+  if (/\b(more strict|be strict|stricter|challenge students|higher expectations)\b/.test(lower)) {
     result.strictness = "high";
-  } else if (/less strict|more relaxed/.test(lower)) {
+  } else if (/\b(less strict|more relaxed|easier|gentler)\b/.test(lower)) {
     result.strictness = "low";
   }
 
-  if (/socratic|ask questions/.test(lower)) result.teachingStyle = "socratic";
-  else if (/step by step|step-by-step|break it down/.test(lower)) {
+  if (/\b(socratic|ask questions first|guide with questions)\b/.test(lower)) {
+    result.teachingStyle = "socratic";
+  } else if (/\b(step by step|step-by-step|break it down|one step at a time)\b/.test(lower)) {
     result.teachingStyle = "step-by-step";
-  } else if (/lecture/.test(lower)) result.teachingStyle = "lecture";
+  } else if (/\b(lecture|direct explanation|explain directly)\b/.test(lower)) {
+    result.teachingStyle = "lecture";
+  }
 
-  if (/elementary|for kids|younger students/.test(lower)) result.simplicity = "elementary";
-  else if (/middle school|middle-school/.test(lower)) result.simplicity = "middle-school";
-  else if (/high school|more advanced/.test(lower)) result.simplicity = "high-school";
+  if (/\b(elementary|for kids|younger students|simple words)\b/.test(lower)) {
+    result.simplicity = "elementary";
+  } else if (/\b(middle school|middle-school)\b/.test(lower)) {
+    result.simplicity = "middle-school";
+  } else if (/\b(high school|more advanced|advanced level)\b/.test(lower)) {
+    result.simplicity = "high-school";
+  }
 
-  const unblockMatch = message.match(
-    /(?:unblock|stop blocking|allow|remove topic)\s+([a-zA-Z0-9.\s-]+?)(?:$|,|\.)/i
+  const unblockMatch = lower.match(
+    /(?:unblock|stop blocking|allow|remove topic|enable)\s+([a-z0-9.\s-]+?)(?:$|[,.!?]|(?:\s+(?:please|thank|thanks|but|and)))/i
   );
   if (unblockMatch?.[1]) {
-    result.removeBlockedTopics.push(normalizeTopicLabel(unblockMatch[1]));
+    const cleaned = normalizeTopicLabel(unblockMatch[1]);
+    if (cleaned) result.removeBlockedTopics.push(cleaned);
   } else {
-    const blockMatch = message.match(
-      /(?:block|ban|no)\s+([a-zA-Z0-9.\s-]+?)(?:$|,|\.)/i
+    const blockMatch = lower.match(
+      /(?:block|ban|disallow|forbid|no)\s+(?:the\s+topic\s+(?:of\s+)?)?([a-z0-9.\s-]+?)(?:$|[,.!?]|(?:\s+(?:please|thank|thanks|but|and)))/i
     );
     if (blockMatch?.[1]) {
-      result.addBlockedTopics.push(normalizeTopicLabel(blockMatch[1]));
+      const cleaned = normalizeTopicLabel(blockMatch[1]);
+      if (cleaned && !/^(it|that|this|them|all|everything)$/.test(cleaned)) {
+        result.addBlockedTopics.push(cleaned);
+      }
     }
   }
 
   return result;
 }
 
+function mergeInterpretations(aiParsed = {}, kwParsed = {}) {
+  const base = aiParsed && typeof aiParsed === "object" ? aiParsed : {};
+  const merged = { ...base };
+
+  if (!merged.tone && kwParsed.tone) merged.tone = kwParsed.tone;
+  if (!merged.strictness && kwParsed.strictness) merged.strictness = kwParsed.strictness;
+  if (!merged.teachingStyle && kwParsed.teachingStyle) {
+    merged.teachingStyle = kwParsed.teachingStyle;
+  }
+  if (!merged.simplicity && kwParsed.simplicity) merged.simplicity = kwParsed.simplicity;
+
+  if (kwParsed.resetAll) merged.resetAll = true;
+  if (kwParsed.clearBlockedTopics) merged.clearBlockedTopics = true;
+  if (kwParsed.clearCustomRules) merged.clearCustomRules = true;
+
+  merged.addBlockedTopics = [
+    ...(Array.isArray(base.addBlockedTopics) ? base.addBlockedTopics : []),
+    ...(Array.isArray(kwParsed.addBlockedTopics) ? kwParsed.addBlockedTopics : [])
+  ];
+  merged.removeBlockedTopics = [
+    ...(Array.isArray(base.removeBlockedTopics) ? base.removeBlockedTopics : []),
+    ...(Array.isArray(kwParsed.removeBlockedTopics) ? kwParsed.removeBlockedTopics : [])
+  ];
+  merged.addCustomRules = [
+    ...(Array.isArray(base.addCustomRules) ? base.addCustomRules : []),
+    ...(Array.isArray(kwParsed.addCustomRules) ? kwParsed.addCustomRules : [])
+  ];
+  merged.removeCustomRules = [
+    ...(Array.isArray(base.removeCustomRules) ? base.removeCustomRules : []),
+    ...(Array.isArray(kwParsed.removeCustomRules) ? kwParsed.removeCustomRules : [])
+  ];
+
+  return merged;
+}
+
 async function aiInterpret(message = "", currentSettings = {}) {
   try {
     const completion = await ai.chat.completions.create({
       model: INTERPRET_MODEL,
-      temperature: 0.1,
+      temperature: 0,
       messages: [
         {
           role: "system",
           content: `You are EDUAI's teacher instruction interpreter.
+Understand conversational sentences, greetings, politeness ("hi", "can you", "please", "thank you"), and indirect phrasing to extract exact classroom setting updates.
 Convert the teacher's request into ONE valid JSON object. Output ONLY raw JSON (no markdown, no explanation).
 
 Current classroom settings:
@@ -166,7 +224,10 @@ Allowed JSON keys (ONLY include keys that should change):
   "resetAll": true
 }
 
-Normalize topic names cleanly ("maths" -> "math", "u.s history" / "us history" -> "u.s. history").`
+Rules:
+- Strip conversational filler like "hi", "can you", "please", or "thank you" from topic names (e.g., "hi can you block politics thank you" -> "addBlockedTopics": ["politics"]).
+- Normalize topic names cleanly ("maths" -> "math", "u.s history" / "us history" -> "u.s. history").
+- If the message is just a greeting or question with no setting change requested, return {}.`
         },
         { role: "user", content: `Instruction: "${message}"` }
       ]
@@ -210,10 +271,14 @@ async function formatConfirmation(
   classId = null
 ) {
   const fallback = fallbackConversationalReply(changes, finalSettings, wasReset);
+  if (!wasReset && changes.length === 0) {
+    return fallback;
+  }
+
   try {
     const completion = await ai.chat.completions.create({
       model: INTERPRET_MODEL,
-      temperature: 0.4,
+      temperature: 0.3,
       messages: [
         {
           role: "system",
@@ -264,8 +329,8 @@ export async function processTeacherCommand(
   };
 
   const aiRaw = await aiInterpret(message, currentSettings);
-  const interpreted =
-    aiRaw && Object.keys(aiRaw).length > 0 ? aiRaw : keywordInterpret(message);
+  const kwRaw = keywordInterpret(message);
+  const interpreted = mergeInterpretations(aiRaw, kwRaw);
 
   if (interpreted.resetAll) {
     const resetSettings = { ...defaultSettings, blockedTopics: [], customRules: [] };
