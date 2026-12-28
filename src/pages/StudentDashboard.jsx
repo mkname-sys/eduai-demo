@@ -45,6 +45,18 @@ const QUICK_PROMPTS_BY_SUBJECT = {
   ]
 };
 
+function getClassShortName(cls = {}) {
+  if (cls.shortName) return cls.shortName;
+  const subject = String(cls.subject || "").trim();
+  if (subject && subject.toLowerCase() !== "ecosystem hub") {
+    return subject.charAt(0).toUpperCase();
+  }
+  const stripped = String(cls.name || cls.id || "")
+    .replace(/^period\s*\d+\s*[-—:]*\s*/i, "")
+    .trim();
+  return stripped ? stripped.charAt(0).toUpperCase() : "C";
+}
+
 function formatTime() {
   const now = new Date();
   return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -102,8 +114,7 @@ export default function StudentDashboard() {
           ...cls,
           name: displayName,
           subject: cls.subject || "Ecosystem Hub",
-          shortName:
-            cls.shortName || (displayName ? displayName.charAt(0).toUpperCase() : "C")
+          shortName: getClassShortName(cls)
         });
       });
 
@@ -127,7 +138,10 @@ export default function StudentDashboard() {
       try {
         const classRef = collection(db, "classes");
         const snap = await getDocs(classRef);
-        const list = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        const list = snap.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data()
+        }));
 
         if (list.length > 0) {
           resolved = true;
@@ -162,7 +176,7 @@ export default function StudentDashboard() {
     setMessages((prev) => ({ ...prev, [currentClassId]: updatedHistory }));
     setInput("");
     if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = "24px";
     }
     setIsTyping(true);
 
