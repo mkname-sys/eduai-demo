@@ -45,16 +45,45 @@ const QUICK_PROMPTS_BY_SUBJECT = {
   ]
 };
 
-function getClassShortName(cls = {}) {
-  if (cls.shortName) return cls.shortName;
-  const subject = String(cls.subject || "").trim();
-  if (subject && subject.toLowerCase() !== "ecosystem hub") {
-    return subject.charAt(0).toUpperCase();
+function humanizeClassId(raw = "") {
+  const lower = String(raw).toLowerCase();
+  if (lower.includes("science")) return "Science — Period 1";
+  if (lower.includes("math")) return "Math — Period 2";
+  if (lower.includes("digital_imaging") || lower.includes("imaging")) {
+    return "Digital Imaging — Period 3";
+  }
+  return String(raw)
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function inferSubject(cls = {}) {
+  const rawSubject = String(cls.subject || "").trim();
+  if (rawSubject && rawSubject.toLowerCase() !== "ecosystem hub") {
+    return rawSubject;
+  }
+  const combined = `${cls.id || ""} ${cls.name || ""}`.toLowerCase();
+  if (combined.includes("science")) return "Science";
+  if (combined.includes("math")) return "Math";
+  if (combined.includes("digital_imaging") || combined.includes("imaging")) {
+    return "Digital Imaging";
+  }
+  return rawSubject || "Classroom";
+}
+
+function getClassShortName(cls = {}, resolvedSubject = "") {
+  const explicit = String(cls.shortName || "").trim();
+  if (/^[a-z0-9]$/i.test(explicit)) {
+    return explicit.toUpperCase();
+  }
+  if (resolvedSubject && resolvedSubject.toLowerCase() !== "classroom") {
+    return resolvedSubject.charAt(0).toUpperCase();
   }
   const stripped = String(cls.name || cls.id || "")
     .replace(/^period\s*\d+\s*[-—:]*\s*/i, "")
     .trim();
-  return stripped ? stripped.charAt(0).toUpperCase() : "C";
+  const match = stripped.match(/[a-z0-9]/i);
+  return match ? match[0].toUpperCase() : "C";
 }
 
 function formatTime() {
@@ -109,12 +138,16 @@ export default function StudentDashboard() {
       }
 
       rawList.forEach((cls) => {
-        const displayName = cls.name || cls.id;
+        const subject = inferSubject(cls);
+        const displayName =
+          cls.name && cls.name !== cls.id
+            ? cls.name
+            : humanizeClassId(cls.name || cls.id);
         mapById.set(cls.id, {
           ...cls,
           name: displayName,
-          subject: cls.subject || "Ecosystem Hub",
-          shortName: getClassShortName(cls)
+          subject,
+          shortName: getClassShortName(cls, subject)
         });
       });
 

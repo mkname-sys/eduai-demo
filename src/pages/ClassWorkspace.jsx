@@ -11,6 +11,27 @@ const FALLBACK_DEMO_CLASSES = [
   { id: "period3_digital_imaging", name: "Digital Imaging - Period 3" }
 ];
 
+function formatClassDisplayName(raw = "") {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "Untitled Class";
+
+  const lower = trimmed.toLowerCase();
+  if (lower === "period1_science") return "Science - Period 1";
+  if (lower === "period2_math") return "Math - Period 2";
+  if (lower === "period3_digital_imaging") return "Digital Imaging - Period 3";
+
+  // If the value looks like a slug/raw ID with underscores, format it cleanly
+  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(trimmed)) {
+    return trimmed
+      .split("_")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+  }
+
+  return trimmed;
+}
+
 function readSavedChatSessions(classId) {
   const storageKey = `eduai_content_tabs_${classId || "default"}`;
   try {
@@ -83,14 +104,14 @@ export default function ClassWorkspace() {
           const data = docSnap.data() || {};
           mapById.set(docSnap.id, {
             id: docSnap.id,
-            name: data.name || docSnap.id
+            name: formatClassDisplayName(data.name || docSnap.id)
           });
         });
 
         if (activeClassId && !mapById.has(activeClassId)) {
           mapById.set(activeClassId, {
             id: activeClassId,
-            name: activeClassId
+            name: formatClassDisplayName(activeClassId)
           });
         }
 
@@ -100,7 +121,10 @@ export default function ClassWorkspace() {
         if (!active) return;
         const mapById = new Map(FALLBACK_DEMO_CLASSES.map((c) => [c.id, c]));
         if (activeClassId && !mapById.has(activeClassId)) {
-          mapById.set(activeClassId, { id: activeClassId, name: activeClassId });
+          mapById.set(activeClassId, {
+            id: activeClassId,
+            name: formatClassDisplayName(activeClassId)
+          });
         }
         setClassOptions(Array.from(mapById.values()));
       }
@@ -211,7 +235,7 @@ export default function ClassWorkspace() {
           >
             {classOptions.map((cls) => (
               <option key={cls.id} value={cls.id}>
-                {cls.name} ({cls.id})
+                {cls.name}
               </option>
             ))}
           </select>
