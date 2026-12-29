@@ -700,10 +700,122 @@ Ask me anything — let's learn together!
   };
 }
 
+const VALID_CONTENT_TYPES = new Set([
+  "rubric",
+  "diagram",
+  "lesson",
+  "quiz",
+  "worksheet",
+  "general"
+]);
+
+function detectContentTypeFromText(message = "") {
+  const lower = String(message || "").toLowerCase();
+  if (/\b(rubric|grading criteria|scoring guide|scoring matrix)\b/.test(lower)) {
+    return "rubric";
+  }
+  if (
+    /\b(diagram|flowchart|flow chart|cycle|schematic|mind map|concept map|process map|visual layout)\b/.test(
+      lower
+    )
+  ) {
+    return "diagram";
+  }
+  if (/\b(quiz|multiple choice|test|exam|exit ticket)\b/.test(lower)) {
+    return "quiz";
+  }
+  if (/\b(worksheet|practice sheet|handout|exercises)\b/.test(lower)) {
+    return "worksheet";
+  }
+  if (/\b(lesson plan|lesson)\b/.test(lower)) {
+    return "lesson";
+  }
+  return "general";
+}
+
+async function resolveContentType(message = "", explicitContentType = "") {
+  const normalizedExplicit = String(explicitContentType || "")
+    .trim()
+    .toLowerCase();
+  if (VALID_CONTENT_TYPES.has(normalizedExplicit)) {
+    return normalizedExplicit;
+  }
+
+  const heuristicType = detectContentTypeFromText(message);
+  if (heuristicType !== "general") {
+    return heuristicType;
+  }
+
+  try {
+    const completion = await ai.chat.completions.create({
+      model: MODEL,
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content:
+            'Classify the teacher\'s content creation request into one of: "rubric", "diagram", "lesson", "quiz", "worksheet", or "general". ' +
+            'Reply ONLY with valid JSON: {"contentType": "rubric|diagram|lesson|quiz|worksheet|general"}'
+        },
+        { role: "user", content: String(message || "") }
+      ]
+    });
+
+    const parsed = parseJsonObject(completion.choices?.[0]?.message?.content || "");
+    const candidate = String(parsed?.contentType || "")
+      .trim()
+      .toLowerCase();
+    if (VALID_CONTENT_TYPES.has(candidate)) {
+      return candidate;
+    }
+  } catch (err) {
+    console.error("Content type classification fallback:", err);
+  }
+
+  return "general";
+}
+
+function getFormatInstructions(contentType) {
+  switch (contentType) {
+    case "rubric":
+      return `
+SPECIALIZED RUBRIC FORMAT:
+- Render the scoring rubric as an HTML <table> with <thead>, <tbody>, <tr>, <th>, and <td>.
+- Put "Criteria" in the first column on the left and scoring levels across the top header row (e.g., Exemplary / Proficient / Developing / Beginning, or 4 / 3 / 2 / 1).
+- Each row represents one evaluation criterion with clear, concise cell descriptions.
+- Keep rubric criteria and descriptors inside the <table> rather than converting the rubric into a bulleted list.`;
+    case "diagram":
+      return `
+SPECIALIZED DIAGRAM FORMAT:
+- Include a clean, self-contained inline <svg viewBox="0 0 800 360" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"> diagram representing the requested concept or process.
+- Use clear <rect>, <circle>, <line>, <path>, and <text> elements with readable font sizes (13px–16px), distinct fills/strokes, and short labels so text does not overlap or clip.
+- Accompany the <svg> with a concise <h2> title and short <p> explanation.`;
+    case "quiz":
+      return `
+SPECIALIZED QUIZ FORMAT:
+- Structure clearly with numbered questions, answer choices where appropriate, and a clearly separated Answer Key section at the end.`;
+    case "worksheet":
+      return `
+SPECIALIZED WORKSHEET FORMAT:
+- Organize into clear guided practice sections with fillable lines/prompts and a brief teacher notes or answer key section at the end.`;
+    case "lesson":
+      return `
+SPECIALIZED LESSON PLAN FORMAT:
+- Include clear sections for Objective, Materials, Warm-Up / Hook, Guided Instruction, Student Activity, and Assessment.`;
+    default:
+      return `
+GENERAL DOCUMENT FORMAT:
+- Use clear headings, concise paragraphs, and structured lists where helpful.`;
+  }
+}
+
 export async function generateTeacherDocument({
   message,
   currentDocument = "",
-  history = []
+  history = [],
+  contentType = "",
+  classId = "",
+  behaviorSettings = null
 }) {
   const globalMemory = await getGlobalMemory();
 
@@ -712,27 +824,34 @@ export async function generateTeacherDocument({
     return {
       html: `
 <h2>Welcome to the EDUAI Content Chat!</h2>
-<p>This tool helps you generate lessons, worksheets, quizzes, study guides, and full curriculum materials.</p>
+<p>This tool helps you generate lessons, worksheets, quizzes, rubrics, diagrams, and full curriculum materials.</p>
 <p>Describe any topic, lesson plan, or assignment, and I'll create clean, structured HTML you can export as a PDF.</p>
 <p>Type your first request to begin building content.</p>
       `.trim(),
+      contentType: "general",
       mode: "document",
       docAction: "new"
     };
   }
 
+  const resolvedType = await resolveContentType(message, contentType);
   const docAction = currentDocument && currentDocument.trim() ? "update" : "new";
+  const subjectHint = inferClassSubject(classId);
+  const formatRules = getFormatInstructions(resolvedType);
+
   const systemPrompt =
     docAction === "update"
       ? `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
-Use <h2>, <h3>, <p>, <ul>, <li>, <strong>.
+Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
 Do NOT use markdown code fences.
+${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
 You are updating or extending an existing classroom document. Preserve existing sections unless asked to simplify or revise them, and integrate the teacher's requested change cleanly into the full HTML document.`
       : `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
-Use <h2>, <h3>, <p>, <ul>, <li>, <strong>.
+Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
 Do NOT use markdown code fences.
+${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
 Create a complete, well-structured HTML classroom document for the teacher's requested topic.`;
 
   const messages = [
@@ -766,10 +885,15 @@ Create a complete, well-structured HTML classroom document for the teacher's req
   }
 
   htmlReply = htmlReply
-    .replace(/^```html/, "")
+    .replace(/^```html/i, "")
     .replace(/^```/, "")
     .replace(/```$/, "")
     .trim();
 
-  return { html: htmlReply, mode: "document", docAction };
+  return {
+    html: htmlReply,
+    contentType: resolvedType,
+    mode: "document",
+    docAction
+  };
 }

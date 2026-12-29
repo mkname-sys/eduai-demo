@@ -1,6 +1,7 @@
 // src/components/TeacherContentChat.jsx
 import { useState, useRef, useEffect } from "react";
 import { useParams, useLocation } from "react-router-dom";
+import DOMPurify from "dompurify";
 import {
   appStyles as styles,
   colors,
@@ -10,20 +11,94 @@ import {
 } from "../styles/appStyles";
 
 const SUGGESTED_PROMPTS = [
-  "Generate a Lesson Plan",
-  "Create a Quiz",
-  "Generate a Rubric",
-  "Create a Worksheet",
-  "Generate a Diagram"
+  { label: "Generate a Lesson Plan", prompt: "Generate a Lesson Plan", contentType: "lesson" },
+  { label: "Create a Quiz", prompt: "Create a Quiz", contentType: "quiz" },
+  { label: "Generate a Rubric", prompt: "Generate a Rubric", contentType: "rubric" },
+  { label: "Create a Worksheet", prompt: "Create a Worksheet", contentType: "worksheet" },
+  { label: "Generate a Diagram", prompt: "Generate a Diagram", contentType: "diagram" }
 ];
 
 const DOCUMENT_ACTIONS = [
-  { label: "Improve", prompt: "Improve the document." },
-  { label: "Simplify", prompt: "Simplify the document." },
-  { label: "Worksheet", prompt: "Add a worksheet." },
-  { label: "Quiz", prompt: "Add a quiz." },
-  { label: "Diagram", prompt: "Add a diagram." }
+  { label: "Improve", prompt: "Improve the document.", contentType: "general" },
+  { label: "Simplify", prompt: "Simplify the document.", contentType: "general" },
+  { label: "Worksheet", prompt: "Add a worksheet.", contentType: "worksheet" },
+  { label: "Quiz", prompt: "Add a quiz.", contentType: "quiz" },
+  { label: "Diagram", prompt: "Add a diagram.", contentType: "diagram" }
 ];
+
+const SANITIZE_CONFIG = {
+  ADD_TAGS: [
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "caption",
+    "colgroup",
+    "col",
+    "svg",
+    "g",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polygon",
+    "polyline",
+    "path",
+    "text",
+    "tspan",
+    "defs",
+    "marker"
+  ],
+  ADD_ATTR: [
+    "colspan",
+    "rowspan",
+    "scope",
+    "viewBox",
+    "width",
+    "height",
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-dasharray",
+    "x",
+    "y",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "points",
+    "d",
+    "transform",
+    "text-anchor",
+    "dominant-baseline",
+    "font-size",
+    "font-weight",
+    "opacity",
+    "marker-end",
+    "marker-start",
+    "id",
+    "refX",
+    "refY",
+    "markerWidth",
+    "markerHeight",
+    "orient"
+  ]
+};
+
+function sanitizeContentHtml(rawHtml = "") {
+  if (!rawHtml) return "";
+  return DOMPurify.sanitize(rawHtml, SANITIZE_CONFIG);
+}
 
 function extractDocumentTitle(html, fallback = "Untitled Draft") {
   if (!html) return fallback;
@@ -205,14 +280,37 @@ export default function TeacherContentChat() {
   }, [tabs, storageKey]);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadClassData() {
-      await fetch(`https://eduai-api-iifp.onrender.com/class/info?classId=${classId}`);
-      const settingsRes = await fetch(
-        `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${classId}`
-      );
-      setSettings(await settingsRes.json());
+      try {
+        await fetch(
+          `https://eduai-api-iifp.onrender.com/class/info?classId=${encodeURIComponent(
+            classId || ""
+          )}`
+        );
+      } catch {
+        // ignore non-critical class info error
+      }
+
+      try {
+        const settingsRes = await fetch(
+          `https://eduai-api-iifp.onrender.com/teacher/settings?classId=${encodeURIComponent(
+            classId || ""
+          )}`
+        );
+        if (settingsRes.ok && !cancelled) {
+          setSettings(await settingsRes.json());
+        }
+      } catch {
+        // ignore settings fetch error
+      }
     }
+
     loadClassData();
+    return () => {
+      cancelled = true;
+    };
   }, [classId]);
 
   useEffect(() => {
@@ -342,7 +440,7 @@ export default function TeacherContentChat() {
     if (viewBoxRef.current) viewBoxRef.current.scrollTop = 0;
   }
 
-  async function sendMessage(extraInstruction = null) {
+  async function sendMessage(extraInstruction = null, explicitContentType = null) {
     if (loadingTabId) return;
     const rawText = extraInstruction ?? input.trim();
     if (!rawText) return;
@@ -406,16 +504,21 @@ export default function TeacherContentChat() {
     }
 
     try {
+      const payload = {
+        message: rawText,
+        history: historyPayload,
+        currentDocument: baseHtml,
+        classId,
+        behaviorSettings: settings
+      };
+      if (explicitContentType) {
+        payload.contentType = explicitContentType;
+      }
+
       const res = await fetch("https://eduai-api-iifp.onrender.com/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: rawText,
-          history: historyPayload,
-          currentDocument: baseHtml,
-          classId,
-          behaviorSettings: settings
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
@@ -513,16 +616,55 @@ export default function TeacherContentChat() {
           border-radius: 0 ${spacing.radiusMd} ${spacing.radiusMd} 0;
           color: ${colors.textPrimary};
         }
+        .eduai-inline-prose table {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 16px 0;
+          font-size: 13.5px;
+          line-height: 1.45;
+          background-color: #ffffff;
+          color: #111827;
+          border: 1px solid #374151;
+        }
+        .eduai-inline-prose th,
+        .eduai-inline-prose td {
+          border: 1px solid #374151;
+          padding: 10px 12px;
+          text-align: left;
+          vertical-align: top;
+          color: #111827;
+        }
+        .eduai-inline-prose th {
+          background-color: #f3f4f6;
+          font-weight: 700;
+        }
+        .eduai-inline-prose tr {
+          break-inside: avoid;
+        }
+        .eduai-inline-prose svg {
+          display: block;
+          max-width: 100%;
+          height: auto;
+          margin: 16px 0;
+          background-color: #ffffff;
+          border: 1px solid #d1d5db;
+          border-radius: 8px;
+          padding: 8px;
+        }
         @media print {
           @page { margin: 0.6in; }
           html, body, #root { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #ffffff !important; }
           aside, nav, .eduai-no-print { display: none !important; }
           div { overflow: visible !important; height: auto !important; max-height: none !important; box-shadow: none !important; }
-          .eduai-inline-prose, .eduai-inline-prose h1, .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote {
+          .eduai-inline-prose, .eduai-inline-prose h1, .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose th, .eduai-inline-prose td {
             color: #111111 !important; background: transparent !important; max-width: 100% !important;
           }
+          .eduai-inline-prose th { background-color: #f3f4f6 !important; }
+          .eduai-inline-prose table, .eduai-inline-prose th, .eduai-inline-prose td {
+            border: 1px solid #333333 !important;
+          }
           .eduai-inline-prose blockquote { border-left-color: #111111 !important; }
-          .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote {
+          .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose tr, .eduai-inline-prose svg {
             break-inside: avoid;
           }
         }
@@ -662,7 +804,7 @@ export default function TeacherContentChat() {
                     key={action.label}
                     type="button"
                     role="menuitem"
-                    onClick={() => sendMessage(action.prompt)}
+                    onClick={() => sendMessage(action.prompt, action.contentType)}
                     style={{
                       width: "100%",
                       textAlign: "left",
@@ -854,7 +996,9 @@ export default function TeacherContentChat() {
           ) : (
             <div
               className="eduai-inline-prose"
-              dangerouslySetInnerHTML={{ __html: activeVersion.html }}
+              dangerouslySetInnerHTML={{
+                __html: sanitizeContentHtml(activeVersion.html)
+              }}
             />
           )}
         </div>
@@ -871,14 +1015,14 @@ export default function TeacherContentChat() {
         >
           <h2 style={styles.heroPromptHeading}>What would you like to create?</h2>
           <div style={styles.suggestionGrid}>
-            {SUGGESTED_PROMPTS.map((prompt) => (
+            {SUGGESTED_PROMPTS.map((item) => (
               <button
-                key={prompt}
+                key={item.label}
                 type="button"
                 style={styles.suggestionChip}
-                onClick={() => sendMessage(prompt)}
+                onClick={() => sendMessage(item.prompt, item.contentType)}
               >
-                {prompt}
+                {item.label}
               </button>
             ))}
           </div>

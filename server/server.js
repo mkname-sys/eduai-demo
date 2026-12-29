@@ -166,15 +166,27 @@ app.post("/student-ai", async (req, res) => {
 
 app.post("/ai", async (req, res) => {
   try {
-    const { message, history = [], currentDocument = "" } = req.body;
+    const {
+      message,
+      history = [],
+      currentDocument = "",
+      contentType = "",
+      classId = "",
+      behaviorSettings = null
+    } = req.body;
+
     const result = await generateTeacherDocument({
       message,
       currentDocument,
-      history
+      history,
+      contentType,
+      classId,
+      behaviorSettings
     });
 
     res.json({
       reply: result.html,
+      contentType: result.contentType || "general",
       mode: result.mode || "document",
       docAction: result.docAction || "new"
     });
