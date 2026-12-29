@@ -780,10 +780,13 @@ function getFormatInstructions(contentType) {
     case "rubric":
       return `
 SPECIALIZED RUBRIC FORMAT:
-- Render the scoring rubric as an HTML <table> with <thead>, <tbody>, <tr>, <th>, and <td>.
-- Put "Criteria" in the first column on the left and scoring levels across the top header row (e.g., Exemplary / Proficient / Developing / Beginning, or 4 / 3 / 2 / 1).
-- Each row represents one evaluation criterion with clear, concise cell descriptions.
-- Keep rubric criteria and descriptors inside the <table> rather than converting the rubric into a bulleted list.`;
+- Start with a clean official header block using <div class="eduai-rubric-sheet"> containing a <div class="eduai-rubric-header"> with:
+  - <h2> for the official rubric/assessment title
+  - A concise <p class="eduai-rubric-meta"> line showing Course/Subject, Assessment Type, and Scoring Scale
+- Follow immediately with an HTML <table> using <thead>, <tbody>, <tr>, <th>, and <td>.
+- Put "Criteria" in the first column on the left and scoring levels across the top header row from highest to lowest (e.g., Level 4 / Exemplary, Level 3 / Proficient, Level 2 / Developing, Level 1 / Beginning).
+- Each row represents one evaluation criterion with a bold criterion title and brief scope note in the first column, and 2-3 short <li> bullet points inside each score cell rather than long paragraphs.
+- Close the </div> after the <table>.`;
     case "diagram":
       return `
 SPECIALIZED DIAGRAM FORMAT:

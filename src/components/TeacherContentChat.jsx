@@ -28,6 +28,8 @@ const DOCUMENT_ACTIONS = [
 
 const SANITIZE_CONFIG = {
   ADD_TAGS: [
+    "div",
+    "span",
     "table",
     "thead",
     "tbody",
@@ -53,6 +55,7 @@ const SANITIZE_CONFIG = {
     "marker"
   ],
   ADD_ATTR: [
+    "class",
     "colspan",
     "rowspan",
     "scope",
@@ -589,8 +592,8 @@ export default function TeacherContentChat() {
           font-size: 15.5px;
           line-height: 1.68;
           max-width: 820px;
-          overflow-wrap: anywhere;
-          word-break: break-word;
+          overflow-wrap: break-word;
+          word-break: normal;
         }
         .eduai-inline-prose h1, .eduai-inline-prose h2 {
           font-size: 21px;
@@ -616,27 +619,76 @@ export default function TeacherContentChat() {
           border-radius: 0 ${spacing.radiusMd} ${spacing.radiusMd} 0;
           color: ${colors.textPrimary};
         }
+        .eduai-print-scroll {
+          padding-bottom: 96px !important;
+        }
+        .eduai-rubric-sheet {
+          background-color: #ffffff;
+          color: #111827;
+          border: 1.5px solid #1f2937;
+          border-radius: 6px;
+          padding: 20px 22px;
+          margin: 12px 0 20px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        }
+        .eduai-rubric-header {
+          text-align: center;
+          border-bottom: 2px solid #111827;
+          padding-bottom: 12px;
+          margin-bottom: 16px;
+        }
+        .eduai-rubric-header h2 {
+          margin: 0 0 4px;
+          font-size: 19px;
+          font-weight: 700;
+          color: #111827;
+          letter-spacing: -0.01em;
+        }
+        .eduai-rubric-meta {
+          margin: 0;
+          font-size: 12.5px;
+          color: #374151;
+        }
         .eduai-inline-prose table {
           width: 100%;
           border-collapse: collapse;
-          margin: 16px 0;
-          font-size: 13.5px;
-          line-height: 1.45;
+          margin: 0;
+          font-size: 12.5px;
+          line-height: 1.4;
           background-color: #ffffff;
           color: #111827;
-          border: 1px solid #374151;
+          border: 1px solid #1f2937;
         }
         .eduai-inline-prose th,
         .eduai-inline-prose td {
-          border: 1px solid #374151;
-          padding: 10px 12px;
+          border: 1px solid #1f2937;
+          padding: 8px 10px;
           text-align: left;
           vertical-align: top;
           color: #111827;
+          word-break: normal;
+          overflow-wrap: normal;
+        }
+        .eduai-inline-prose th:first-child,
+        .eduai-inline-prose td:first-child {
+          width: 20%;
+          min-width: 135px;
+          background-color: #f9fafb;
+          font-weight: 600;
         }
         .eduai-inline-prose th {
           background-color: #f3f4f6;
           font-weight: 700;
+        }
+        .eduai-inline-prose td ul {
+          margin: 0;
+          padding-left: 16px;
+        }
+        .eduai-inline-prose td li {
+          margin-bottom: 4px;
+        }
+        .eduai-inline-prose td li:last-child {
+          margin-bottom: 0;
         }
         .eduai-inline-prose tr {
           break-inside: avoid;
@@ -656,10 +708,20 @@ export default function TeacherContentChat() {
           html, body, #root { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #ffffff !important; }
           aside, nav, .eduai-no-print { display: none !important; }
           div { overflow: visible !important; height: auto !important; max-height: none !important; box-shadow: none !important; }
-          .eduai-inline-prose, .eduai-inline-prose h1, .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose th, .eduai-inline-prose td {
+          .eduai-rubric-sheet {
+            border: 1.5px solid #111111 !important;
+            padding: 12px 14px !important;
+            margin: 0 !important;
+            background: #ffffff !important;
+          }
+          .eduai-rubric-header {
+            border-bottom: 2px solid #111111 !important;
+          }
+          .eduai-inline-prose, .eduai-inline-prose h1, .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose th, .eduai-inline-prose td, .eduai-rubric-meta {
             color: #111111 !important; background: transparent !important; max-width: 100% !important;
           }
           .eduai-inline-prose th { background-color: #f3f4f6 !important; }
+          .eduai-inline-prose th:first-child, .eduai-inline-prose td:first-child { background-color: #f9fafb !important; }
           .eduai-inline-prose table, .eduai-inline-prose th, .eduai-inline-prose td {
             border: 1px solid #333333 !important;
           }
