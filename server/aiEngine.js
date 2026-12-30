@@ -742,17 +742,50 @@ function detectContentTypeFromText(message = "") {
   return "general";
 }
 
-async function resolveContentType(message = "", explicitContentType = "") {
+function cleanKeywordFallback(message = "") {
+  return String(message || "")
+    .replace(
+      /\b(show me|give me|find me|find|look up|search for|search|can you|please|an image of|a picture of|a photo of|a diagram of|image of|picture of|photo of)\b/gi,
+      " "
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function planTeacherContentRequest(
+  message = "",
+  explicitContentType = "",
+  subjectHint = "",
+  hasExistingDocument = false
+) {
   const normalizedExplicit = String(explicitContentType || "")
     .trim()
     .toLowerCase();
-  if (VALID_CONTENT_TYPES.has(normalizedExplicit)) {
-    return normalizedExplicit;
-  }
+  const validExplicit = VALID_CONTENT_TYPES.has(normalizedExplicit)
+    ? normalizedExplicit
+    : "";
 
-  const heuristicType = detectContentTypeFromText(message);
-  if (heuristicType !== "general") {
-    return heuristicType;
+  const text = String(message || "").trim();
+  const asksForImageOrVisual =
+    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual|show me|find|look up|search)\b/i.test(
+      text
+    );
+  const explicitlyWantsCreation =
+    /\b(generate|create|make|build|design|draft|write|custom|from scratch)\b/i.test(
+      text
+    );
+
+  if (
+    validExplicit &&
+    validExplicit !== "diagram" &&
+    validExplicit !== "general" &&
+    !asksForImageOrVisual
+  ) {
+    return {
+      action: "generate",
+      searchQuery: "",
+      contentType: validExplicit
+    };
   }
 
   try {
@@ -762,56 +795,72 @@ async function resolveContentType(message = "", explicitContentType = "") {
       messages: [
         {
           role: "system",
-          content:
-            'Classify the teacher\'s content creation request into one of: "rubric", "diagram", "lesson", "quiz", "worksheet", or "general". ' +
-            'Reply ONLY with valid JSON: {"contentType": "rubric|diagram|lesson|quiz|worksheet|general"}'
+          content: `You are the routing planner for EDUAI Teacher Content Studio.
+Read the teacher's message and decide what should happen:
+- "action":
+  - Use "search_image" when the teacher asks to see, find, look up, or search for an existing image, photo, diagram, chart, or visual reference (and is NOT explicitly asking to invent/generate a custom one from scratch).
+  - Use "generate" when the teacher asks to generate, create, make, build, design, draft, or write custom classroom material, or when updating an existing document unless they clearly asked to look up a reference image.
+- "searchQuery": If action is "search_image", write a concise 2-6 word search query capturing the core subject/topic (strip conversational filler like "show me an image of", "can you find", "in NYC"). Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject (such as ELA, history, or math).
+- "contentType": one of "rubric", "diagram", "lesson", "quiz", "worksheet", "general".
+
+Reply ONLY with valid JSON:
+{"action":"search_image"|"generate","searchQuery":"...","contentType":"rubric|diagram|lesson|quiz|worksheet|general"}`
         },
-        { role: "user", content: String(message || "") }
+        {
+          role: "user",
+          content: JSON.stringify({
+            message: text,
+            explicitContentType: validExplicit || null,
+            activeTabSubject: subjectHint || null,
+            hasExistingDocument
+          })
+        }
       ]
     });
 
     const parsed = parseJsonObject(completion.choices?.[0]?.message?.content || "");
-    const candidate = String(parsed?.contentType || "")
-      .trim()
-      .toLowerCase();
-    if (VALID_CONTENT_TYPES.has(candidate)) {
-      return candidate;
+    if (parsed && typeof parsed === "object") {
+      const plannedType = VALID_CONTENT_TYPES.has(
+        String(parsed.contentType || "").toLowerCase()
+      )
+        ? String(parsed.contentType).toLowerCase()
+        : validExplicit || detectContentTypeFromText(text);
+
+      const plannedQuery = String(parsed.searchQuery || "")
+        .replace(/^["']|["']$/g, "")
+        .trim();
+
+      if (parsed.action === "search_image" && !explicitlyWantsCreation) {
+        return {
+          action: "search_image",
+          searchQuery: plannedQuery || cleanKeywordFallback(text) || text,
+          contentType: plannedType
+        };
+      }
+
+      return {
+        action: "generate",
+        searchQuery: "",
+        contentType: plannedType
+      };
     }
   } catch (err) {
-    console.error("Content type classification fallback:", err);
+    console.error("Content request planning fallback:", err);
   }
 
-  return "general";
-}
-
-function wantsExplicitGeneration(message = "", explicitContentType = "") {
-  const text = String(message || "");
-  if (
-    /\b(generate|create|make|build|design|draft|write|custom|from scratch)\b/i.test(
-      text
-    )
-  ) {
-    return true;
+  if (asksForImageOrVisual && !explicitlyWantsCreation) {
+    return {
+      action: "search_image",
+      searchQuery: cleanKeywordFallback(text) || text,
+      contentType: validExplicit || detectContentTypeFromText(text)
+    };
   }
-  if (
-    explicitContentType === "lesson" ||
-    explicitContentType === "quiz" ||
-    explicitContentType === "worksheet"
-  ) {
-    return true;
-  }
-  return false;
-}
 
-function shouldSearchImageFirst(message = "", explicitContentType = "") {
-  if (wantsExplicitGeneration(message, explicitContentType)) return false;
-  const text = String(message || "");
-  return (
-    explicitContentType === "diagram" ||
-    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual|example|reference|show me|find|look up|search)\b/i.test(
-      text
-    )
-  );
+  return {
+    action: "generate",
+    searchQuery: "",
+    contentType: validExplicit || detectContentTypeFromText(text)
+  };
 }
 
 function formatImageReferenceHtml(query, matches) {
@@ -839,7 +888,7 @@ function formatImageReferenceHtml(query, matches) {
 
   return `
 <h2>Reference Visuals: ${escapeHtml(query)}</h2>
-<p>Web reference images matching your lookup. Open the source link to view the original page and verify classroom fit.</p>
+<p>Open-licensed reference images matching your lookup. Open the source link to view the original page and verify classroom fit.</p>
 <div class="eduai-reference-grid">
 ${cards}
 </div>
@@ -907,17 +956,29 @@ export async function generateTeacherDocument({
     };
   }
 
-  const resolvedType = await resolveContentType(message, contentType);
-  const docAction = currentDocument && currentDocument.trim() ? "update" : "new";
   const subjectHint = inferClassSubject(classId);
+  const hasExistingDocument = Boolean(currentDocument && currentDocument.trim());
+  const plan = await planTeacherContentRequest(
+    message,
+    contentType,
+    subjectHint,
+    hasExistingDocument
+  );
+  const resolvedType = plan.contentType;
+  const docAction =
+    plan.action === "search_image"
+      ? "new"
+      : hasExistingDocument
+      ? "update"
+      : "new";
 
-  if (docAction === "new" && shouldSearchImageFirst(message, resolvedType)) {
-    const query = subjectHint ? `${message} ${subjectHint}` : message;
-    const matches = await searchWebImages(query, { count: 3 });
+  if (plan.action === "search_image") {
+    const queryToUse = plan.searchQuery || cleanKeywordFallback(message) || message;
+    const matches = await searchWebImages(queryToUse, { count: 3 });
 
     if (matches.length > 0) {
       return {
-        html: formatImageReferenceHtml(message, matches),
+        html: formatImageReferenceHtml(queryToUse, matches),
         contentType: resolvedType,
         mode: "image_search",
         docAction: "new",
@@ -931,11 +992,11 @@ export async function generateTeacherDocument({
 
     return {
       html: `
-<h2>No Matching Reference Found</h2>
-<p>I searched for an existing web image for <strong>${escapeHtml(
-        message
-      )}</strong>, but didn't find a clear match.</p>
-<p>Would you like me to <strong>generate a custom visual or classroom resource</strong> for this topic instead? (Generated materials are created as custom classroom drafts rather than official documents.)</p>
+<h2>No Matching Open Image Found</h2>
+<p>I searched open image catalogs for <strong>${escapeHtml(
+        queryToUse
+      )}</strong>, and didn't find a direct image match (some copyrighted state exam rubrics or PDFs aren't indexed in open image libraries).</p>
+<p>Would you like me to <strong>generate a custom classroom resource or visual</strong> for this topic instead? (Generated materials are labeled as custom classroom drafts rather than official documents.)</p>
       `.trim(),
       contentType: resolvedType,
       mode: "search_fallback",

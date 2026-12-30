@@ -1,7 +1,8 @@
-// server/imageSearch.js — FREE WEB IMAGE LOOKUP VIA WIKIMEDIA COMMONS
+// server/imageSearch.js — FREE IMAGE LOOKUP (OPENVERSE FIRST, WIKIMEDIA COMMONS FALLBACK)
+const OPENVERSE_IMAGES_URL = "https://api.openverse.org/v1/images/";
 const COMMONS_API_URL = "https://commons.wikimedia.org/w/api.php";
 const USER_AGENT =
-  "EDUAI-ContentStudio/1.0 (https://eduai-demo-7wdmh4j5r-mk-3bbe.vercel.app; support@eduai.local)";
+  "EDUAI-ContentStudio/1.0 (https://eduai-demo-gpwo9mb0x-mk-3bbe.vercel.app; support@eduai.local)";
 
 function isValidHttpUrl(value = "") {
   try {
@@ -20,20 +21,75 @@ function cleanFileTitle(rawTitle = "") {
     .trim();
 }
 
-export async function searchWebImages(query = "", { count = 3 } = {}) {
-  const cleanQuery = String(query || "").trim();
-  if (!cleanQuery) {
-    return [];
-  }
+async function searchOpenverse(query, limit) {
+  const params = new URLSearchParams({
+    q: query,
+    page: "1",
+    page_size: String(limit)
+  });
 
-  const limit = Math.min(Math.max(Number(count) || 3, 1), 6);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6500);
+
+  try {
+    const res = await fetch(`${OPENVERSE_IMAGES_URL}?${params.toString()}`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "User-Agent": USER_AGENT
+      },
+      signal: controller.signal
+    });
+
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const results = Array.isArray(data?.results) ? data.results : [];
+    const mapped = [];
+
+    for (const item of results) {
+      const imageUrl = item?.thumbnail || item?.url || "";
+      const sourceUrl = item?.foreign_landing_url || item?.url || "";
+      const licenseText = item?.license
+        ? `${String(item.license).toUpperCase()}${
+            item.license_version ? ` ${item.license_version}` : ""
+          }`
+        : "";
+      const providerLabel = item?.source
+        ? `${String(item.source)}${licenseText ? ` (${licenseText})` : ""}`
+        : licenseText
+        ? `Openverse (${licenseText})`
+        : "Openverse";
+
+      if (isValidHttpUrl(imageUrl)) {
+        mapped.push({
+          title: String(item?.title || query).trim().slice(0, 110) || query,
+          imageUrl: String(imageUrl).trim(),
+          sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
+          sourceDomain: providerLabel
+        });
+      }
+
+      if (mapped.length >= limit) break;
+    }
+
+    return mapped;
+  } catch (err) {
+    console.error("Openverse image lookup error:", err);
+    return [];
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function searchWikimediaCommons(query, limit) {
   const params = new URLSearchParams({
     action: "query",
     format: "json",
     origin: "*",
     generator: "search",
-    gsrnamespace: "6", // File namespace on Wikimedia Commons
-    gsrsearch: cleanQuery,
+    gsrnamespace: "6",
+    gsrsearch: query,
     gsrlimit: String(limit * 2),
     prop: "imageinfo",
     iiprop: "url|extmetadata",
@@ -41,7 +97,7 @@ export async function searchWebImages(query = "", { count = 3 } = {}) {
   });
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 7000);
+  const timeoutId = setTimeout(() => controller.abort(), 6500);
 
   try {
     const res = await fetch(`${COMMONS_API_URL}?${params.toString()}`, {
@@ -54,11 +110,7 @@ export async function searchWebImages(query = "", { count = 3 } = {}) {
       signal: controller.signal
     });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error(`Wikimedia Commons search error (${res.status}):`, errText);
-      return [];
-    }
+    if (!res.ok) return [];
 
     const data = await res.json();
     const pagesObj = data?.query?.pages || {};
@@ -66,32 +118,45 @@ export async function searchWebImages(query = "", { count = 3 } = {}) {
       (a, b) => (a?.index ?? 999) - (b?.index ?? 999)
     );
 
-    const normalized = [];
+    const mapped = [];
     for (const page of pages) {
       const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null;
       const imageUrl = info?.thumburl || info?.url || "";
       const sourceUrl = info?.descriptionurl || "";
-      const metaTitle =
+      const desc =
         info?.extmetadata?.ObjectDescription?.value?.replace(/<[^>]+>/g, "").trim() ||
-        cleanFileTitle(page?.title || cleanQuery);
+        cleanFileTitle(page?.title || query);
 
       if (isValidHttpUrl(imageUrl)) {
-        normalized.push({
-          title: metaTitle.slice(0, 110) || cleanQuery,
+        mapped.push({
+          title: desc.slice(0, 110) || query,
           imageUrl: String(imageUrl).trim(),
           sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
           sourceDomain: "Wikimedia Commons"
         });
       }
 
-      if (normalized.length >= limit) break;
+      if (mapped.length >= limit) break;
     }
 
-    return normalized;
+    return mapped;
   } catch (err) {
-    console.error("Wikimedia Commons image lookup failed:", err);
+    console.error("Wikimedia Commons image lookup error:", err);
     return [];
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+export async function searchWebImages(query = "", { count = 3 } = {}) {
+  const cleanQuery = String(query || "").trim();
+  if (!cleanQuery) return [];
+
+  const limit = Math.min(Math.max(Number(count) || 3, 1), 6);
+  const openverseMatches = await searchOpenverse(cleanQuery, limit);
+  if (openverseMatches.length > 0) {
+    return openverseMatches;
+  }
+
+  return searchWikimediaCommons(cleanQuery, limit);
 }
