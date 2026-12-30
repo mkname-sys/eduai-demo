@@ -1,8 +1,22 @@
-// server/imageSearch.js — FREE IMAGE LOOKUP (OPENVERSE FIRST, WIKIMEDIA COMMONS FALLBACK)
+// server/imageSearch.js — FREE IMAGE LOOKUP WITH AI CANDIDATE FILTERING
+import OpenAI from "openai";
+
 const OPENVERSE_IMAGES_URL = "https://api.openverse.org/v1/images/";
 const COMMONS_API_URL = "https://commons.wikimedia.org/w/api.php";
 const USER_AGENT =
   "EDUAI-ContentStudio/1.0 (https://eduai-demo-gpwo9mb0x-mk-3bbe.vercel.app; support@eduai.local)";
+const MODEL = "meta-llama/llama-3.1-8b-instruct";
+
+const ai = process.env.OPENROUTER_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: "https://openrouter.ai/api/v1",
+      defaultHeaders: {
+        "HTTP-Referer": "http://localhost:3001",
+        "X-Title": "EDUAI Platform"
+      }
+    })
+  : null;
 
 function isValidHttpUrl(value = "") {
   try {
@@ -21,45 +35,33 @@ function cleanFileTitle(rawTitle = "") {
     .trim();
 }
 
-function looksOffLanguageOrMismatch(query = "", title = "") {
-  const q = String(query || "").toLowerCase();
-  const t = String(title || "").toLowerCase();
-
-  // Reject non-Latin scripts (like Tamil, Devanagari, CJK, Arabic, Cyrillic) for English queries
-  if (/[\u0400-\u04FF\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1100-\u11FF\u2E80-\u9FFF\uAC00-\uD7AF]/.test(title)) {
-    return true;
-  }
-
-  // Reject obvious "in <language>" or "vertikal" labels when user didn't ask for them
-  if (/\b(in tamil|in hindi|in arabic|in spanish|in french|in german|vertikal)\b/i.test(t)) {
-    return true;
-  }
-
-  // If user specifically asked for "plant cell", skip items that explicitly say "animal cell" without "plant"
-  if (/\bplant\b/.test(q) && /\banimal cell\b/.test(t) && !/\bplant\b/.test(t)) {
-    return true;
-  }
-
-  return false;
+function parseJsonArray(rawText = "") {
+  const cleaned = String(rawText)
+    .trim()
+    .replace(/^```json/, "")
+    .replace(/^```/, "")
+    .replace(/```$/, "")
+    .trim();
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start === -1 || end === -1) return null;
+  return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-function scoreMatch(query = "", title = "") {
-  const words = String(query || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !["diagram", "image", "photo", "picture", "map"].includes(w));
-
-  if (words.length === 0) return 1;
-  const hay = String(title || "").toLowerCase();
-  return words.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0);
+function isObviousScriptMismatch(language = "English", text = "") {
+  const lang = String(language || "English").toLowerCase();
+  if (lang !== "english") return false;
+  // Reject non-Latin scripts when English is requested
+  return /[\u0400-\u058F\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1100-\u11FF\u2E80-\u9FFF\uAC00-\uD7AF]/.test(
+    String(text || "")
+  );
 }
 
-async function searchOpenverse(query, limit) {
+async function fetchOpenverseCandidates(query, count = 8) {
   const params = new URLSearchParams({
     q: query,
     page: "1",
-    page_size: String(limit * 3)
+    page_size: String(count)
   });
 
   const controller = new AbortController();
@@ -76,41 +78,32 @@ async function searchOpenverse(query, limit) {
     });
 
     if (!res.ok) return [];
-
     const data = await res.json();
     const results = Array.isArray(data?.results) ? data.results : [];
-    const mapped = [];
 
-    for (const item of results) {
-      const imageUrl = item?.thumbnail || item?.url || "";
-      const sourceUrl = item?.foreign_landing_url || item?.url || "";
-      const titleText = String(item?.title || query).trim().slice(0, 110) || query;
+    return results
+      .map((item) => {
+        const imageUrl = item?.thumbnail || item?.url || "";
+        const sourceUrl = item?.foreign_landing_url || item?.url || "";
+        const licenseText = item?.license
+          ? `${String(item.license).toUpperCase()}${
+              item.license_version ? ` ${item.license_version}` : ""
+            }`
+          : "";
+        const providerLabel = item?.source
+          ? `${String(item.source)}${licenseText ? ` (${licenseText})` : ""}`
+          : licenseText
+          ? `Openverse (${licenseText})`
+          : "Openverse";
 
-      if (!isValidHttpUrl(imageUrl)) continue;
-      if (looksOffLanguageOrMismatch(query, titleText)) continue;
-
-      const licenseText = item?.license
-        ? `${String(item.license).toUpperCase()}${
-            item.license_version ? ` ${item.license_version}` : ""
-          }`
-        : "";
-      const providerLabel = item?.source
-        ? `${String(item.source)}${licenseText ? ` (${licenseText})` : ""}`
-        : licenseText
-        ? `Openverse (${licenseText})`
-        : "Openverse";
-
-      mapped.push({
-        title: titleText,
-        imageUrl: String(imageUrl).trim(),
-        sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
-        sourceDomain: providerLabel,
-        _score: scoreMatch(query, titleText)
-      });
-    }
-
-    mapped.sort((a, b) => b._score - a._score);
-    return mapped.slice(0, limit).map(({ _score, ...rest }) => rest);
+        return {
+          title: String(item?.title || query).trim().slice(0, 120) || query,
+          imageUrl: String(imageUrl).trim(),
+          sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
+          sourceDomain: providerLabel
+        };
+      })
+      .filter((item) => isValidHttpUrl(item.imageUrl));
   } catch (err) {
     console.error("Openverse image lookup error:", err);
     return [];
@@ -119,7 +112,7 @@ async function searchOpenverse(query, limit) {
   }
 }
 
-async function searchWikimediaCommons(query, limit) {
+async function fetchWikimediaCandidates(query, count = 10) {
   const params = new URLSearchParams({
     action: "query",
     format: "json",
@@ -127,7 +120,7 @@ async function searchWikimediaCommons(query, limit) {
     generator: "search",
     gsrnamespace: "6",
     gsrsearch: query,
-    gsrlimit: String(limit * 4),
+    gsrlimit: String(count),
     prop: "imageinfo",
     iiprop: "url|extmetadata",
     iiurlwidth: "640"
@@ -148,14 +141,13 @@ async function searchWikimediaCommons(query, limit) {
     });
 
     if (!res.ok) return [];
-
     const data = await res.json();
     const pagesObj = data?.query?.pages || {};
     const pages = Object.values(pagesObj).sort(
       (a, b) => (a?.index ?? 999) - (b?.index ?? 999)
     );
 
-    const mapped = [];
+    const candidates = [];
     for (const page of pages) {
       const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null;
       const imageUrl = info?.thumburl || info?.url || "";
@@ -163,22 +155,18 @@ async function searchWikimediaCommons(query, limit) {
       const rawDesc =
         info?.extmetadata?.ObjectDescription?.value?.replace(/<[^>]+>/g, "").trim() ||
         cleanFileTitle(page?.title || query);
-      const titleText = rawDesc.slice(0, 110) || query;
+      const titleText = rawDesc.slice(0, 120) || query;
 
-      if (!isValidHttpUrl(imageUrl)) continue;
-      if (looksOffLanguageOrMismatch(query, titleText)) continue;
-
-      mapped.push({
-        title: titleText,
-        imageUrl: String(imageUrl).trim(),
-        sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
-        sourceDomain: "Wikimedia Commons",
-        _score: scoreMatch(query, titleText)
-      });
+      if (isValidHttpUrl(imageUrl)) {
+        candidates.push({
+          title: titleText,
+          imageUrl: String(imageUrl).trim(),
+          sourceUrl: isValidHttpUrl(sourceUrl) ? String(sourceUrl).trim() : "",
+          sourceDomain: "Wikimedia Commons"
+        });
+      }
     }
-
-    mapped.sort((a, b) => b._score - a._score);
-    return mapped.slice(0, limit).map(({ _score, ...rest }) => rest);
+    return candidates;
   } catch (err) {
     console.error("Wikimedia Commons image lookup error:", err);
     return [];
@@ -187,15 +175,87 @@ async function searchWikimediaCommons(query, limit) {
   }
 }
 
-export async function searchWebImages(query = "", { count = 3 } = {}) {
+async function filterCandidatesWithAI(
+  candidates,
+  query,
+  language = "English",
+  limit = 2
+) {
+  const scriptFiltered = candidates.filter(
+    (c) => !isObviousScriptMismatch(language, c.title)
+  );
+  const pool = scriptFiltered.length > 0 ? scriptFiltered : candidates;
+  if (!ai || pool.length === 0) {
+    return pool.slice(0, limit);
+  }
+
+  try {
+    const compactList = pool.slice(0, 8).map((item, index) => ({
+      index,
+      title: item.title,
+      source: item.sourceDomain
+    }));
+
+    const completion = await ai.chat.completions.create({
+      model: MODEL,
+      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: `You are an educational image relevance and language reviewer.
+Given the teacher's desired topic and language, pick ONLY candidate indices that match the topic and language (for example, reject non-English diagrams, "vertikal" labels when English is requested, or unrelated organisms like animal/vertebrate cells when plant cell is requested).
+If NO candidate is a good match, return [].
+Reply ONLY with a JSON array of up to ${limit} best indices, e.g. [0, 2].`
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            query,
+            language,
+            candidates: compactList
+          })
+        }
+      ]
+    });
+
+    const chosenIndices = parseJsonArray(completion.choices?.[0]?.message?.content || "");
+    if (Array.isArray(chosenIndices)) {
+      const picked = [];
+      for (const idx of chosenIndices) {
+        if (typeof idx === "number" && idx >= 0 && idx < compactList.length && !picked.includes(idx)) {
+          picked.push(idx);
+        }
+        if (picked.length >= limit) break;
+      }
+      // If AI explicitly returns [], respect that there is no trustworthy match
+      return picked.map((i) => pool[i]);
+    }
+  } catch (err) {
+    console.error("AI image candidate review fallback:", err);
+  }
+
+  return pool.slice(0, limit);
+}
+
+export async function searchWebImages(
+  query = "",
+  { count = 2, language = "English" } = {}
+) {
   const cleanQuery = String(query || "").trim();
   if (!cleanQuery) return [];
 
-  const limit = Math.min(Math.max(Number(count) || 3, 1), 6);
-  const openverseMatches = await searchOpenverse(cleanQuery, limit);
-  if (openverseMatches.length > 0) {
-    return openverseMatches;
+  const limit = Math.min(Math.max(Number(count) || 2, 1), 4);
+  const openverseCandidates = await fetchOpenverseCandidates(cleanQuery, 8);
+  const filteredOpenverse = await filterCandidatesWithAI(
+    openverseCandidates,
+    cleanQuery,
+    language,
+    limit
+  );
+  if (filteredOpenverse.length > 0) {
+    return filteredOpenverse;
   }
 
-  return searchWikimediaCommons(cleanQuery, limit);
+  const commonsCandidates = await fetchWikimediaCandidates(cleanQuery, 10);
+  return filterCandidatesWithAI(commonsCandidates, cleanQuery, language, limit);
 }

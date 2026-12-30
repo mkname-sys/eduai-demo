@@ -7,6 +7,7 @@ import { getGlobalMemory, updateGlobalMemory } from "./globalMemory.js";
 import { logAIActivity } from "./logAIActivity.js";
 import { getStudentMemory, updateStudentMemory } from "./studentMemory.js";
 import { searchWebImages } from "./imageSearch.js";
+import { searchReferenceDocuments } from "./docSearch.js";
 
 const MODEL = "meta-llama/llama-3.1-8b-instruct";
 
@@ -761,7 +762,12 @@ function isAffirmativeReply(message = "") {
 function getPreviousSearchTopic(history = []) {
   for (let i = history.length - 1; i >= 0; i--) {
     const entry = history[i];
-    if (entry?.role === "ai" && /No Matching Open Image Found/i.test(String(entry?.text || ""))) {
+    if (
+      entry?.role === "ai" &&
+      /(No Matching Open Image Found|No Matching Reference Found)/i.test(
+        String(entry?.text || "")
+      )
+    ) {
       const match = String(entry.text).match(/for\s+<strong>(.*?)<\/strong>/i);
       if (match && match[1]) return match[1].replace(/<[^>]+>/g, "").trim();
     }
@@ -790,24 +796,31 @@ async function planTeacherContentRequest(
   const lastAiText =
     [...history].reverse().find((m) => m?.role === "ai")?.text || "";
   const isAnsweringSearchFallback =
-    /No Matching Open Image Found/i.test(lastAiText) && isAffirmativeReply(text);
+    /(No Matching Open Image Found|No Matching Reference Found)/i.test(lastAiText) &&
+    isAffirmativeReply(text);
 
   if (isAnsweringSearchFallback) {
     const priorTopic = getPreviousSearchTopic(history);
     return {
       action: "generate",
       searchQuery: "",
+      language: "English",
       contentType: validExplicit || detectContentTypeFromText(priorTopic || text),
       effectivePrompt: priorTopic
-        ? `Generate a clear custom classroom visual diagram and guide for: ${priorTopic}`
+        ? `Generate a clear custom classroom resource for: ${priorTopic}`
         : text
     };
   }
 
   const asksForImageOrVisual =
-    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual|show me|find|look up|search)\b/i.test(
+    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual)\b/i.test(
       text
     );
+  const asksForDocumentOrReference =
+    /\b(rubric|reference|references|document|pdf|syllabus|standard|standards|regents|article|source|sources)\b/i.test(
+      text
+    ) && !/\b(generate|create|make|build|draft|write)\b/i.test(text);
+
   const explicitlyWantsCreation =
     /\b(generate|create|make|build|design|draft|write|custom|from scratch)\b/i.test(
       text
@@ -817,11 +830,13 @@ async function planTeacherContentRequest(
     validExplicit &&
     validExplicit !== "diagram" &&
     validExplicit !== "general" &&
-    !asksForImageOrVisual
+    !asksForImageOrVisual &&
+    !asksForDocumentOrReference
   ) {
     return {
       action: "generate",
       searchQuery: "",
+      language: "English",
       contentType: validExplicit,
       effectivePrompt: text
     };
@@ -837,13 +852,15 @@ async function planTeacherContentRequest(
           content: `You are the routing planner for EDUAI Teacher Content Studio.
 Read the teacher's message and decide what should happen:
 - "action":
-  - Use "search_image" when the teacher asks to see, find, look up, or search for an existing image, photo, diagram, chart, or visual reference (and is NOT explicitly asking to invent/generate a custom one from scratch).
-  - Use "generate" when the teacher asks to generate, create, make, build, design, draft, or write custom classroom material, or when updating an existing document unless they clearly asked to look up a reference image.
-- "searchQuery": If action is "search_image", write a concise 2-5 word English search query tailored for Wikimedia Commons / Openverse (e.g., "plant cell mitosis", "water cycle", "DNA double helix", "solar system planets"). Strip filler like "show me an image of" or "in NYC". Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject.
+  - Use "search_image" when looking up an existing photo, diagram, chart, map, or visual reference (and NOT explicitly asking to generate/create a custom one).
+  - Use "search_document" when looking up an existing rubric, reference guide, standard, or text reference (and NOT explicitly asking to generate/create a custom one).
+  - Use "generate" when asked to generate, create, make, build, design, draft, or write custom classroom material, or when updating an existing document unless clearly asking to look up a reference.
+- "searchQuery": Concise 2-6 word search query stripped of filler words. Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject.
+- "language": Requested language for results (default "English" unless another language is explicitly requested).
 - "contentType": one of "rubric", "diagram", "lesson", "quiz", "worksheet", "general".
 
 Reply ONLY with valid JSON:
-{"action":"search_image"|"generate","searchQuery":"...","contentType":"rubric|diagram|lesson|quiz|worksheet|general"}`
+{"action":"search_image"|"search_document"|"generate","searchQuery":"...","language":"English","contentType":"rubric|diagram|lesson|quiz|worksheet|general"}`
         },
         {
           role: "user",
@@ -868,11 +885,16 @@ Reply ONLY with valid JSON:
       const plannedQuery = String(parsed.searchQuery || "")
         .replace(/^["']|["']$/g, "")
         .trim();
+      const plannedLang = String(parsed.language || "English").trim() || "English";
 
-      if (parsed.action === "search_image" && !explicitlyWantsCreation) {
+      if (
+        (parsed.action === "search_image" || parsed.action === "search_document") &&
+        !explicitlyWantsCreation
+      ) {
         return {
-          action: "search_image",
+          action: parsed.action,
           searchQuery: plannedQuery || cleanKeywordFallback(text) || text,
+          language: plannedLang,
           contentType: plannedType,
           effectivePrompt: text
         };
@@ -881,6 +903,7 @@ Reply ONLY with valid JSON:
       return {
         action: "generate",
         searchQuery: "",
+        language: plannedLang,
         contentType: plannedType,
         effectivePrompt: text
       };
@@ -893,6 +916,17 @@ Reply ONLY with valid JSON:
     return {
       action: "search_image",
       searchQuery: cleanKeywordFallback(text) || text,
+      language: "English",
+      contentType: validExplicit || detectContentTypeFromText(text),
+      effectivePrompt: text
+    };
+  }
+
+  if (asksForDocumentOrReference && !explicitlyWantsCreation) {
+    return {
+      action: "search_document",
+      searchQuery: cleanKeywordFallback(text) || text,
+      language: "English",
       contentType: validExplicit || detectContentTypeFromText(text),
       effectivePrompt: text
     };
@@ -901,6 +935,7 @@ Reply ONLY with valid JSON:
   return {
     action: "generate",
     searchQuery: "",
+    language: "English",
     contentType: validExplicit || detectContentTypeFromText(text),
     effectivePrompt: text
   };
@@ -935,6 +970,35 @@ function formatImageReferenceHtml(query, matches) {
 <div class="eduai-reference-grid">
 ${cards}
 </div>
+  `.trim();
+}
+
+function formatDocumentReferenceHtml(query, docs) {
+  const itemsHtml = docs
+    .map((doc) => {
+      const safeTitle = escapeHtml(doc.title || query);
+      const safeSummary = escapeHtml(doc.summary || "");
+      const safeUrl = escapeHtml(doc.url || "");
+      const safeDomain = escapeHtml(doc.sourceDomain || "Reference");
+      const linkPart = safeUrl
+        ? ` — <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeDomain}</a>`
+        : ` (${safeDomain})`;
+
+      return `
+<li>
+  <strong>${safeTitle}</strong>${linkPart}
+  ${safeSummary ? `<p>${safeSummary}</p>` : ""}
+</li>
+      `.trim();
+    })
+    .join("\n");
+
+  return `
+<h2>Reference Documents &amp; Links: ${escapeHtml(query)}</h2>
+<p>Reference sources found for your lookup. You can open these links for external reference or reply <strong>yes</strong> to generate a custom classroom draft instead.</p>
+<ul>
+${itemsHtml}
+</ul>
   `.trim();
 }
 
@@ -990,8 +1054,8 @@ export async function generateTeacherDocument({
     return {
       html: `
 <h2>Welcome to the EDUAI Content Chat!</h2>
-<p>This tool helps you find reference visuals or generate custom lessons, worksheets, quizzes, rubrics, and diagrams.</p>
-<p>Ask to look up a reference visual or describe a custom classroom resource you'd like to create.</p>
+<p>This tool helps you find reference visuals, look up reference sources, or generate custom lessons, worksheets, quizzes, rubrics, and diagrams.</p>
+<p>Ask to look up a reference visual or document, or describe a custom classroom resource you'd like to create.</p>
       `.trim(),
       contentType: "general",
       mode: "document",
@@ -1010,16 +1074,55 @@ export async function generateTeacherDocument({
   );
   const resolvedType = plan.contentType;
   const promptToUse = plan.effectivePrompt || message;
-  const docAction =
-    plan.action === "search_image"
-      ? "new"
-      : hasExistingDocument
-      ? "update"
-      : "new";
+  const isSearchAction =
+    plan.action === "search_image" || plan.action === "search_document";
+  const docAction = isSearchAction
+    ? "new"
+    : hasExistingDocument
+    ? "update"
+    : "new";
+
+  if (plan.action === "search_document") {
+    const queryToUse = plan.searchQuery || cleanKeywordFallback(message) || message;
+    const docs = await searchReferenceDocuments(queryToUse, {
+      language: plan.language || "English",
+      count: 3
+    });
+
+    if (docs.length > 0) {
+      return {
+        html: formatDocumentReferenceHtml(queryToUse, docs),
+        contentType: resolvedType,
+        mode: "document_search",
+        docAction: "new",
+        sources: docs.map((d) => ({
+          title: d.title,
+          url: d.url,
+          domain: d.sourceDomain
+        }))
+      };
+    }
+
+    return {
+      html: `
+<h2>No Matching Reference Found</h2>
+<p>I searched free reference sources for <strong>${escapeHtml(
+        queryToUse
+      )}</strong>, and didn't find a direct match.</p>
+<p>Would you like me to <strong>generate a custom classroom resource</strong> for this topic instead? (Generated materials are labeled as custom classroom drafts rather than official documents.)</p>
+      `.trim(),
+      contentType: resolvedType,
+      mode: "search_fallback",
+      docAction: "new"
+    };
+  }
 
   if (plan.action === "search_image") {
     const queryToUse = plan.searchQuery || cleanKeywordFallback(message) || message;
-    const matches = await searchWebImages(queryToUse, { count: 3 });
+    const matches = await searchWebImages(queryToUse, {
+      count: 2,
+      language: plan.language || "English"
+    });
 
     if (matches.length > 0) {
       return {
@@ -1040,7 +1143,9 @@ export async function generateTeacherDocument({
 <h2>No Matching Open Image Found</h2>
 <p>I searched open image catalogs for <strong>${escapeHtml(
         queryToUse
-      )}</strong>, and didn't find a direct image match (some copyrighted state exam rubrics or PDFs aren't indexed in open image libraries).</p>
+      )}</strong>, and didn't find a matching open-licensed image in ${escapeHtml(
+        plan.language || "English"
+      )}.</p>
 <p>Would you like me to <strong>generate a custom classroom resource or visual</strong> for this topic instead? (Generated materials are labeled as custom classroom drafts rather than official documents.)</p>
       `.trim(),
       contentType: resolvedType,
