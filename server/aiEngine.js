@@ -752,11 +752,32 @@ function cleanKeywordFallback(message = "") {
     .trim();
 }
 
+function isAffirmativeReply(message = "") {
+  return /^(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|do it)\b/i.test(
+    String(message || "").trim()
+  );
+}
+
+function getPreviousSearchTopic(history = []) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i];
+    if (entry?.role === "ai" && /No Matching Open Image Found/i.test(String(entry?.text || ""))) {
+      const match = String(entry.text).match(/for\s+<strong>(.*?)<\/strong>/i);
+      if (match && match[1]) return match[1].replace(/<[^>]+>/g, "").trim();
+    }
+    if (entry?.role === "teacher" && !isAffirmativeReply(entry?.text || "")) {
+      return String(entry.text || "").trim();
+    }
+  }
+  return "";
+}
+
 async function planTeacherContentRequest(
   message = "",
   explicitContentType = "",
   subjectHint = "",
-  hasExistingDocument = false
+  hasExistingDocument = false,
+  history = []
 ) {
   const normalizedExplicit = String(explicitContentType || "")
     .trim()
@@ -766,6 +787,23 @@ async function planTeacherContentRequest(
     : "";
 
   const text = String(message || "").trim();
+  const lastAiText =
+    [...history].reverse().find((m) => m?.role === "ai")?.text || "";
+  const isAnsweringSearchFallback =
+    /No Matching Open Image Found/i.test(lastAiText) && isAffirmativeReply(text);
+
+  if (isAnsweringSearchFallback) {
+    const priorTopic = getPreviousSearchTopic(history);
+    return {
+      action: "generate",
+      searchQuery: "",
+      contentType: validExplicit || detectContentTypeFromText(priorTopic || text),
+      effectivePrompt: priorTopic
+        ? `Generate a clear custom classroom visual diagram and guide for: ${priorTopic}`
+        : text
+    };
+  }
+
   const asksForImageOrVisual =
     /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual|show me|find|look up|search)\b/i.test(
       text
@@ -784,7 +822,8 @@ async function planTeacherContentRequest(
     return {
       action: "generate",
       searchQuery: "",
-      contentType: validExplicit
+      contentType: validExplicit,
+      effectivePrompt: text
     };
   }
 
@@ -800,7 +839,7 @@ Read the teacher's message and decide what should happen:
 - "action":
   - Use "search_image" when the teacher asks to see, find, look up, or search for an existing image, photo, diagram, chart, or visual reference (and is NOT explicitly asking to invent/generate a custom one from scratch).
   - Use "generate" when the teacher asks to generate, create, make, build, design, draft, or write custom classroom material, or when updating an existing document unless they clearly asked to look up a reference image.
-- "searchQuery": If action is "search_image", write a concise 2-6 word search query capturing the core subject/topic (strip conversational filler like "show me an image of", "can you find", "in NYC"). Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject (such as ELA, history, or math).
+- "searchQuery": If action is "search_image", write a concise 2-5 word English search query tailored for Wikimedia Commons / Openverse (e.g., "plant cell mitosis", "water cycle", "DNA double helix", "solar system planets"). Strip filler like "show me an image of" or "in NYC". Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject.
 - "contentType": one of "rubric", "diagram", "lesson", "quiz", "worksheet", "general".
 
 Reply ONLY with valid JSON:
@@ -834,14 +873,16 @@ Reply ONLY with valid JSON:
         return {
           action: "search_image",
           searchQuery: plannedQuery || cleanKeywordFallback(text) || text,
-          contentType: plannedType
+          contentType: plannedType,
+          effectivePrompt: text
         };
       }
 
       return {
         action: "generate",
         searchQuery: "",
-        contentType: plannedType
+        contentType: plannedType,
+        effectivePrompt: text
       };
     }
   } catch (err) {
@@ -852,14 +893,16 @@ Reply ONLY with valid JSON:
     return {
       action: "search_image",
       searchQuery: cleanKeywordFallback(text) || text,
-      contentType: validExplicit || detectContentTypeFromText(text)
+      contentType: validExplicit || detectContentTypeFromText(text),
+      effectivePrompt: text
     };
   }
 
   return {
     action: "generate",
     searchQuery: "",
-    contentType: validExplicit || detectContentTypeFromText(text)
+    contentType: validExplicit || detectContentTypeFromText(text),
+    effectivePrompt: text
   };
 }
 
@@ -962,9 +1005,11 @@ export async function generateTeacherDocument({
     message,
     contentType,
     subjectHint,
-    hasExistingDocument
+    hasExistingDocument,
+    history
   );
   const resolvedType = plan.contentType;
+  const promptToUse = plan.effectivePrompt || message;
   const docAction =
     plan.action === "search_image"
       ? "new"
@@ -1040,7 +1085,7 @@ Create a complete, well-structured HTML classroom document for the teacher's req
     });
   }
 
-  messages.push({ role: "user", content: message });
+  messages.push({ role: "user", content: promptToUse });
 
   let htmlReply = "";
   try {
