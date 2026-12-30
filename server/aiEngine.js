@@ -6,6 +6,7 @@ import { runSafetyChecks } from "../src/utils/safety/safetyChecks.js";
 import { getGlobalMemory, updateGlobalMemory } from "./globalMemory.js";
 import { logAIActivity } from "./logAIActivity.js";
 import { getStudentMemory, updateStudentMemory } from "./studentMemory.js";
+import { searchWebImages } from "./imageSearch.js";
 
 const MODEL = "meta-llama/llama-3.1-8b-instruct";
 
@@ -31,6 +32,14 @@ function parseJsonObject(rawText = "") {
   const end = cleaned.lastIndexOf("}");
   if (start === -1 || end === -1) return null;
   return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function inferClassSubject(classId = "") {
@@ -715,7 +724,7 @@ function detectContentTypeFromText(message = "") {
     return "rubric";
   }
   if (
-    /\b(diagram|flowchart|flow chart|cycle|schematic|mind map|concept map|process map|visual layout)\b/.test(
+    /\b(diagram|flowchart|flow chart|cycle|schematic|mind map|concept map|process map|visual layout|image|picture|photo)\b/.test(
       lower
     )
   ) {
@@ -775,17 +784,79 @@ async function resolveContentType(message = "", explicitContentType = "") {
   return "general";
 }
 
+function wantsExplicitGeneration(message = "", explicitContentType = "") {
+  const text = String(message || "");
+  if (
+    /\b(generate|create|make|build|design|draft|write|custom|from scratch)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (
+    explicitContentType === "lesson" ||
+    explicitContentType === "quiz" ||
+    explicitContentType === "worksheet"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function shouldSearchImageFirst(message = "", explicitContentType = "") {
+  if (wantsExplicitGeneration(message, explicitContentType)) return false;
+  const text = String(message || "");
+  return (
+    explicitContentType === "diagram" ||
+    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual|example|reference|show me|find|look up|search)\b/i.test(
+      text
+    )
+  );
+}
+
+function formatImageReferenceHtml(query, matches) {
+  const cards = matches
+    .slice(0, 2)
+    .map((item) => {
+      const safeTitle = escapeHtml(item.title || query);
+      const safeImg = escapeHtml(item.imageUrl);
+      const safeSource = escapeHtml(item.sourceUrl);
+      const safeDomain = escapeHtml(item.sourceDomain || "Web Source");
+
+      const attributionHtml = safeSource
+        ? `<p class="eduai-reference-source">Source: <a href="${safeSource}" target="_blank" rel="noopener noreferrer">${safeDomain}</a></p>`
+        : `<p class="eduai-reference-source">Source: ${safeDomain}</p>`;
+
+      return `
+<figure class="eduai-reference-card">
+  <img src="${safeImg}" alt="${safeTitle}" loading="lazy" />
+  <figcaption class="eduai-reference-caption">${safeTitle}</figcaption>
+  ${attributionHtml}
+</figure>
+      `.trim();
+    })
+    .join("\n");
+
+  return `
+<h2>Reference Visuals: ${escapeHtml(query)}</h2>
+<p>Web reference images matching your lookup. Open the source link to view the original page and verify classroom fit.</p>
+<div class="eduai-reference-grid">
+${cards}
+</div>
+  `.trim();
+}
+
 function getFormatInstructions(contentType) {
   switch (contentType) {
     case "rubric":
       return `
 SPECIALIZED RUBRIC FORMAT:
-- Start with a clean official header block using <div class="eduai-rubric-sheet"> containing a <div class="eduai-rubric-header"> with:
-  - <h2> for the official rubric/assessment title
+- Start with a clean custom header block using <div class="eduai-rubric-sheet"> containing a <div class="eduai-rubric-header"> with:
+  - <h2> for the custom classroom rubric title (clearly labeled as a custom classroom rubric, never an official exam/state/district document)
   - A concise <p class="eduai-rubric-meta"> line showing Course/Subject, Assessment Type, and Scoring Scale
 - Follow immediately with an HTML <table> using <thead>, <tbody>, <tr>, <th>, and <td>.
 - Put "Criteria" in the first column on the left and scoring levels across the top header row from highest to lowest (e.g., Level 4 / Exemplary, Level 3 / Proficient, Level 2 / Developing, Level 1 / Beginning).
-- Each row represents one evaluation criterion with a bold criterion title and brief scope note in the first column, and 2-3 short <li> bullet points inside each score cell rather than long paragraphs.
+- Each row represents one evaluation criterion with a bold criterion title and brief scope note in the first column, and 2-3 concise <li> bullet points inside each score cell.
 - Close the </div> after the <table>.`;
     case "diagram":
       return `
@@ -827,9 +898,8 @@ export async function generateTeacherDocument({
     return {
       html: `
 <h2>Welcome to the EDUAI Content Chat!</h2>
-<p>This tool helps you generate lessons, worksheets, quizzes, rubrics, diagrams, and full curriculum materials.</p>
-<p>Describe any topic, lesson plan, or assignment, and I'll create clean, structured HTML you can export as a PDF.</p>
-<p>Type your first request to begin building content.</p>
+<p>This tool helps you find reference visuals or generate custom lessons, worksheets, quizzes, rubrics, and diagrams.</p>
+<p>Ask to look up a reference visual or describe a custom classroom resource you'd like to create.</p>
       `.trim(),
       contentType: "general",
       mode: "document",
@@ -840,7 +910,42 @@ export async function generateTeacherDocument({
   const resolvedType = await resolveContentType(message, contentType);
   const docAction = currentDocument && currentDocument.trim() ? "update" : "new";
   const subjectHint = inferClassSubject(classId);
+
+  if (docAction === "new" && shouldSearchImageFirst(message, resolvedType)) {
+    const query = subjectHint ? `${message} ${subjectHint}` : message;
+    const matches = await searchWebImages(query, { count: 3 });
+
+    if (matches.length > 0) {
+      return {
+        html: formatImageReferenceHtml(message, matches),
+        contentType: resolvedType,
+        mode: "image_search",
+        docAction: "new",
+        sources: matches.map((m) => ({
+          title: m.title,
+          url: m.sourceUrl,
+          domain: m.sourceDomain
+        }))
+      };
+    }
+
+    return {
+      html: `
+<h2>No Matching Reference Found</h2>
+<p>I searched for an existing web image for <strong>${escapeHtml(
+        message
+      )}</strong>, but didn't find a clear match.</p>
+<p>Would you like me to <strong>generate a custom visual or classroom resource</strong> for this topic instead? (Generated materials are created as custom classroom drafts rather than official documents.)</p>
+      `.trim(),
+      contentType: resolvedType,
+      mode: "search_fallback",
+      docAction: "new"
+    };
+  }
+
   const formatRules = getFormatInstructions(resolvedType);
+  const authenticityRule =
+    "NEVER label, brand, or present AI-generated content as an official exam, state, district, or government document; always treat generated items as custom classroom resources.";
 
   const systemPrompt =
     docAction === "update"
@@ -848,12 +953,14 @@ export async function generateTeacherDocument({
 ALWAYS output clean HTML only.
 Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
 Do NOT use markdown code fences.
+${authenticityRule}
 ${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
 You are updating or extending an existing classroom document. Preserve existing sections unless asked to simplify or revise them, and integrate the teacher's requested change cleanly into the full HTML document.`
       : `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
 Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
 Do NOT use markdown code fences.
+${authenticityRule}
 ${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
 Create a complete, well-structured HTML classroom document for the teacher's requested topic.`;
 
