@@ -1002,8 +1002,15 @@ export async function generateTeacherDocument({
   const docAction = hasExistingDocument ? "update" : "new";
 
   if (plan.kind === "visual") {
-    const subjectLabel = plan.visualPrompt || cleanKeywordFallback(message) || message;
-    const imagePrompt = `Educational science diagram of ${subjectLabel}, clear labeled illustration on a clean white background, crisp lines, textbook style, no watermarks`;
+    const rawSubject = plan.visualPrompt || cleanKeywordFallback(message) || message;
+    const subjectLabel =
+      rawSubject
+        .replace(
+          /^(a\s+)?(custom\s+)?(classroom\s+)?(visual|diagram|image|picture|photo)\s+(of|for|about)\s+/i,
+          ""
+        )
+        .trim() || rawSubject;
+    const imagePrompt = `Simple labeled science diagram of ${subjectLabel} on a plain white background, clean textbook drawing`;
     const dataUrl = await generateAIImage(imagePrompt);
 
     if (dataUrl) {
