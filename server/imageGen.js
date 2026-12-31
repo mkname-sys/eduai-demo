@@ -1,10 +1,10 @@
 // server/imageGen.js — FREE AI IMAGE GENERATION (CLOUDFLARE WORKERS AI)
 const MODEL = "@cf/black-forest-labs/flux-1-schnell";
 
-export async function generateAIImage(prompt = "") {
+export async function generateAIImage(prompt = "", steps = 4) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-  const cleanPrompt = String(prompt || "").trim();
+  const cleanPrompt = String(prompt || "").trim().slice(0, 2048);
 
   if (!accountId || !apiToken) {
     console.error("Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN");
@@ -12,6 +12,7 @@ export async function generateAIImage(prompt = "") {
   }
   if (!cleanPrompt) return null;
 
+  const safeSteps = Math.min(Math.max(Number(steps) || 4, 1), 8);
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 20000);
@@ -25,7 +26,7 @@ export async function generateAIImage(prompt = "") {
       },
       body: JSON.stringify({
         prompt: cleanPrompt,
-        num_steps: 4
+        steps: safeSteps
       }),
       signal: controller.signal
     });
@@ -44,7 +45,6 @@ export async function generateAIImage(prompt = "") {
       return `data:image/jpeg;base64,${base64Image}`;
     }
 
-    // Fallback in case the endpoint returns raw image bytes
     const buffer = Buffer.from(await res.arrayBuffer());
     const mime = contentType.startsWith("image/") ? contentType : "image/png";
     return `data:${mime};base64,${buffer.toString("base64")}`;
