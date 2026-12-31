@@ -6,8 +6,7 @@ import { runSafetyChecks } from "../src/utils/safety/safetyChecks.js";
 import { getGlobalMemory, updateGlobalMemory } from "./globalMemory.js";
 import { logAIActivity } from "./logAIActivity.js";
 import { getStudentMemory, updateStudentMemory } from "./studentMemory.js";
-import { searchWebImages } from "./imageSearch.js";
-import { searchReferenceDocuments } from "./docSearch.js";
+import { generateAIImage } from "./imageGen.js";
 
 const MODEL = "meta-llama/llama-3.1-8b-instruct";
 
@@ -725,7 +724,7 @@ function detectContentTypeFromText(message = "") {
     return "rubric";
   }
   if (
-    /\b(diagram|flowchart|flow chart|cycle|schematic|mind map|concept map|process map|visual layout|image|picture|photo)\b/.test(
+    /\b(diagram|flowchart|flow chart|cycle|schematic|mind map|concept map|process map|visual layout|image|picture|photo|illustration)\b/.test(
       lower
     )
   ) {
@@ -746,44 +745,26 @@ function detectContentTypeFromText(message = "") {
 function cleanKeywordFallback(message = "") {
   return String(message || "")
     .replace(
-      /\b(show me|give me|find me|find|look up|search for|search|can you|please|an image of|a picture of|a photo of|a diagram of|image of|picture of|photo of)\b/gi,
+      /\b(show me|give me|find me|find|look up|search for|search|can you|please|an image of|a picture of|a photo of|a diagram of|image of|picture of|photo of|generate|create|make|build|design|draft|write)\b/gi,
       " "
     )
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function isAffirmativeReply(message = "") {
-  return /^(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|do it)\b/i.test(
-    String(message || "").trim()
+function isVisualRequest(message = "", explicitContentType = "") {
+  const normalized = String(explicitContentType || "").trim().toLowerCase();
+  if (normalized === "diagram") return true;
+  return /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual)\b/i.test(
+    String(message || "")
   );
-}
-
-function getPreviousSearchTopic(history = []) {
-  for (let i = history.length - 1; i >= 0; i--) {
-    const entry = history[i];
-    if (
-      entry?.role === "ai" &&
-      /(No Matching Open Image Found|No Matching Reference Found)/i.test(
-        String(entry?.text || "")
-      )
-    ) {
-      const match = String(entry.text).match(/for\s+<strong>(.*?)<\/strong>/i);
-      if (match && match[1]) return match[1].replace(/<[^>]+>/g, "").trim();
-    }
-    if (entry?.role === "teacher" && !isAffirmativeReply(entry?.text || "")) {
-      return String(entry.text || "").trim();
-    }
-  }
-  return "";
 }
 
 async function planTeacherContentRequest(
   message = "",
   explicitContentType = "",
   subjectHint = "",
-  hasExistingDocument = false,
-  history = []
+  hasExistingDocument = false
 ) {
   const normalizedExplicit = String(explicitContentType || "")
     .trim()
@@ -793,50 +774,18 @@ async function planTeacherContentRequest(
     : "";
 
   const text = String(message || "").trim();
-  const lastAiText =
-    [...history].reverse().find((m) => m?.role === "ai")?.text || "";
-  const isAnsweringSearchFallback =
-    /(No Matching Open Image Found|No Matching Reference Found)/i.test(lastAiText) &&
-    isAffirmativeReply(text);
-
-  if (isAnsweringSearchFallback) {
-    const priorTopic = getPreviousSearchTopic(history);
-    return {
-      action: "generate",
-      searchQuery: "",
-      language: "English",
-      contentType: validExplicit || detectContentTypeFromText(priorTopic || text),
-      effectivePrompt: priorTopic
-        ? `Generate a clear custom classroom resource for: ${priorTopic}`
-        : text
-    };
-  }
-
-  const asksForImageOrVisual =
-    /\b(image|picture|photo|photograph|illustration|diagram|chart|map|visual)\b/i.test(
-      text
-    );
-  const asksForDocumentOrReference =
-    /\b(rubric|reference|references|document|pdf|syllabus|standard|standards|regents|article|source|sources)\b/i.test(
-      text
-    ) && !/\b(generate|create|make|build|draft|write)\b/i.test(text);
-
-  const explicitlyWantsCreation =
-    /\b(generate|create|make|build|design|draft|write|custom|from scratch)\b/i.test(
-      text
-    );
+  const visualRequested = isVisualRequest(text, validExplicit);
 
   if (
     validExplicit &&
     validExplicit !== "diagram" &&
     validExplicit !== "general" &&
-    !asksForImageOrVisual &&
-    !asksForDocumentOrReference
+    !visualRequested
   ) {
     return {
       action: "generate",
-      searchQuery: "",
-      language: "English",
+      kind: "document",
+      visualPrompt: "",
       contentType: validExplicit,
       effectivePrompt: text
     };
@@ -849,18 +798,15 @@ async function planTeacherContentRequest(
       messages: [
         {
           role: "system",
-          content: `You are the routing planner for EDUAI Teacher Content Studio.
-Read the teacher's message and decide what should happen:
-- "action":
-  - Use "search_image" when looking up an existing photo, diagram, chart, map, or visual reference (and NOT explicitly asking to generate/create a custom one).
-  - Use "search_document" when looking up an existing rubric, reference guide, standard, or text reference (and NOT explicitly asking to generate/create a custom one).
-  - Use "generate" when asked to generate, create, make, build, design, draft, or write custom classroom material, or when updating an existing document unless clearly asking to look up a reference.
-- "searchQuery": Concise 2-6 word search query stripped of filler words. Do NOT force "${subjectHint || "general"}" onto the query if the user explicitly asked for a different subject.
-- "language": Requested language for results (default "English" unless another language is explicitly requested).
+          content: `You are the content planner for EDUAI Teacher Content Studio.
+All requests generate custom classroom material (never search external web/document catalogs).
+Decide whether the teacher wants a custom visual/diagram ("kind": "visual") or a text/table classroom document ("kind": "document").
+- "kind": Use "visual" when asking for a picture, photo, diagram, chart, map, or visual illustration. Use "document" for lessons, quizzes, worksheets, rubrics, or general classroom guides.
+- "visualPrompt": Concise 4-10 word visual subject prompt (stripped of filler words like "show me" or "generate"). Do NOT force "${subjectHint || "general"}" onto the subject if the user asked for a different topic.
 - "contentType": one of "rubric", "diagram", "lesson", "quiz", "worksheet", "general".
 
 Reply ONLY with valid JSON:
-{"action":"search_image"|"search_document"|"generate","searchQuery":"...","language":"English","contentType":"rubric|diagram|lesson|quiz|worksheet|general"}`
+{"kind":"visual"|"document","visualPrompt":"...","contentType":"rubric|diagram|lesson|quiz|worksheet|general"}`
         },
         {
           role: "user",
@@ -882,29 +828,21 @@ Reply ONLY with valid JSON:
         ? String(parsed.contentType).toLowerCase()
         : validExplicit || detectContentTypeFromText(text);
 
-      const plannedQuery = String(parsed.searchQuery || "")
-        .replace(/^["']|["']$/g, "")
-        .trim();
-      const plannedLang = String(parsed.language || "English").trim() || "English";
+      const isVisual =
+        parsed.kind === "visual" ||
+        plannedType === "diagram" ||
+        visualRequested;
 
-      if (
-        (parsed.action === "search_image" || parsed.action === "search_document") &&
-        !explicitlyWantsCreation
-      ) {
-        return {
-          action: parsed.action,
-          searchQuery: plannedQuery || cleanKeywordFallback(text) || text,
-          language: plannedLang,
-          contentType: plannedType,
-          effectivePrompt: text
-        };
-      }
+      const cleanedVisualPrompt =
+        String(parsed.visualPrompt || "")
+          .replace(/^["']|["']$/g, "")
+          .trim() || cleanKeywordFallback(text) || text;
 
       return {
         action: "generate",
-        searchQuery: "",
-        language: plannedLang,
-        contentType: plannedType,
+        kind: isVisual ? "visual" : "document",
+        visualPrompt: isVisual ? cleanedVisualPrompt : "",
+        contentType: isVisual ? "diagram" : plannedType,
         effectivePrompt: text
       };
     }
@@ -912,94 +850,15 @@ Reply ONLY with valid JSON:
     console.error("Content request planning fallback:", err);
   }
 
-  if (asksForImageOrVisual && !explicitlyWantsCreation) {
-    return {
-      action: "search_image",
-      searchQuery: cleanKeywordFallback(text) || text,
-      language: "English",
-      contentType: validExplicit || detectContentTypeFromText(text),
-      effectivePrompt: text
-    };
-  }
-
-  if (asksForDocumentOrReference && !explicitlyWantsCreation) {
-    return {
-      action: "search_document",
-      searchQuery: cleanKeywordFallback(text) || text,
-      language: "English",
-      contentType: validExplicit || detectContentTypeFromText(text),
-      effectivePrompt: text
-    };
-  }
-
   return {
     action: "generate",
-    searchQuery: "",
-    language: "English",
-    contentType: validExplicit || detectContentTypeFromText(text),
+    kind: visualRequested ? "visual" : "document",
+    visualPrompt: visualRequested ? cleanKeywordFallback(text) || text : "",
+    contentType: visualRequested
+      ? "diagram"
+      : validExplicit || detectContentTypeFromText(text),
     effectivePrompt: text
   };
-}
-
-function formatImageReferenceHtml(query, matches) {
-  const cards = matches
-    .slice(0, 2)
-    .map((item) => {
-      const safeTitle = escapeHtml(item.title || query);
-      const safeImg = escapeHtml(item.imageUrl);
-      const safeSource = escapeHtml(item.sourceUrl);
-      const safeDomain = escapeHtml(item.sourceDomain || "Web Source");
-
-      const attributionHtml = safeSource
-        ? `<p class="eduai-reference-source">Source: <a href="${safeSource}" target="_blank" rel="noopener noreferrer">${safeDomain}</a></p>`
-        : `<p class="eduai-reference-source">Source: ${safeDomain}</p>`;
-
-      return `
-<figure class="eduai-reference-card">
-  <img src="${safeImg}" alt="${safeTitle}" loading="lazy" />
-  <figcaption class="eduai-reference-caption">${safeTitle}</figcaption>
-  ${attributionHtml}
-</figure>
-      `.trim();
-    })
-    .join("\n");
-
-  return `
-<h2>Reference Visuals: ${escapeHtml(query)}</h2>
-<p>Open-licensed reference images matching your lookup. Open the source link to view the original page and verify classroom fit.</p>
-<div class="eduai-reference-grid">
-${cards}
-</div>
-  `.trim();
-}
-
-function formatDocumentReferenceHtml(query, docs) {
-  const itemsHtml = docs
-    .map((doc) => {
-      const safeTitle = escapeHtml(doc.title || query);
-      const safeSummary = escapeHtml(doc.summary || "");
-      const safeUrl = escapeHtml(doc.url || "");
-      const safeDomain = escapeHtml(doc.sourceDomain || "Reference");
-      const linkPart = safeUrl
-        ? ` — <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeDomain}</a>`
-        : ` (${safeDomain})`;
-
-      return `
-<li>
-  <strong>${safeTitle}</strong>${linkPart}
-  ${safeSummary ? `<p>${safeSummary}</p>` : ""}
-</li>
-      `.trim();
-    })
-    .join("\n");
-
-  return `
-<h2>Reference Documents: ${escapeHtml(query)}</h2>
-<p>Reference entries found for your lookup. Open any source link below or reply <strong>yes</strong> to generate a custom classroom draft instead.</p>
-<ul>
-${itemsHtml}
-</ul>
-  `.trim();
 }
 
 function getFormatInstructions(contentType) {
@@ -1016,14 +875,8 @@ SPECIALIZED RUBRIC FORMAT:
 - Close the </div> after the <table>.`;
     case "diagram":
       return `
-SPECIALIZED DIAGRAM FORMAT:
-- Include a clean, self-contained inline <svg viewBox="0 0 800 320" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"> diagram representing the requested concept or process.
-- LAYOUT RULES (MANDATORY so text never overlaps or clips):
-  - Place boxes in a single horizontal row (or 2 clean rows max) with at least 36px of gap between boxes.
-  - Every <rect> box must be at least width="170" height="64" rx="10".
-  - Put ONLY 1–3 short words per <text> label, font-size="14", text-anchor="middle", dominant-baseline="middle", centered at the exact midpoint (x + width/2, y + height/2) of its box.
-  - Connect boxes with clean <line> arrows outside the boxes—never draw lines or circles across text.
-- Accompany the <svg> with a concise <h2> title and short <p> explanation.`;
+SPECIALIZED VISUAL GUIDE FORMAT:
+- Present a clear, well-structured HTML visual overview with <h2>, short explanatory <p> paragraphs, and structured steps or labeled sections using clean HTML lists or cards (do NOT write raw <svg> elements).`;
     case "quiz":
       return `
 SPECIALIZED QUIZ FORMAT:
@@ -1043,121 +896,14 @@ GENERAL DOCUMENT FORMAT:
   }
 }
 
-export async function generateTeacherDocument({
-  message,
+async function generateHtmlDocument({
+  promptToUse,
   currentDocument = "",
   history = [],
-  contentType = "",
-  classId = "",
-  behaviorSettings = null
+  resolvedType = "general",
+  subjectHint = "",
+  docAction = "new"
 }) {
-  const globalMemory = await getGlobalMemory();
-
-  if (!globalMemory.firstTimeTeacherContentChat) {
-    await updateGlobalMemory({ firstTimeTeacherContentChat: true });
-    return {
-      html: `
-<h2>Welcome to the EDUAI Content Chat!</h2>
-<p>This tool helps you find reference visuals, look up reference sources, or generate custom lessons, worksheets, quizzes, rubrics, and diagrams.</p>
-<p>Ask to look up a reference visual or document, or describe a custom classroom resource you'd like to create.</p>
-      `.trim(),
-      contentType: "general",
-      mode: "document",
-      docAction: "new"
-    };
-  }
-
-  const subjectHint = inferClassSubject(classId);
-  const hasExistingDocument = Boolean(currentDocument && currentDocument.trim());
-  const plan = await planTeacherContentRequest(
-    message,
-    contentType,
-    subjectHint,
-    hasExistingDocument,
-    history
-  );
-  const resolvedType = plan.contentType;
-  const promptToUse = plan.effectivePrompt || message;
-  const isSearchAction =
-    plan.action === "search_image" || plan.action === "search_document";
-  const docAction = isSearchAction
-    ? "new"
-    : hasExistingDocument
-    ? "update"
-    : "new";
-
-  if (plan.action === "search_document") {
-    const queryToUse = plan.searchQuery || cleanKeywordFallback(message) || message;
-    const docs = await searchReferenceDocuments(queryToUse, {
-      language: plan.language || "English",
-      count: 3
-    });
-
-    if (docs.length > 0) {
-      return {
-        html: formatDocumentReferenceHtml(queryToUse, docs),
-        contentType: resolvedType,
-        mode: "document_search",
-        docAction: "new",
-        sources: docs.map((d) => ({
-          title: d.title,
-          url: d.url,
-          domain: d.sourceDomain
-        }))
-      };
-    }
-
-    return {
-      html: `
-<h2>No Matching Reference Found</h2>
-<p>I searched free reference sources for <strong>${escapeHtml(
-        queryToUse
-      )}</strong>, and didn't find a direct match.</p>
-<p>Would you like me to <strong>generate a custom classroom resource</strong> for this topic instead? (Generated materials are labeled as custom classroom drafts rather than official documents.)</p>
-      `.trim(),
-      contentType: resolvedType,
-      mode: "search_fallback",
-      docAction: "new"
-    };
-  }
-
-  if (plan.action === "search_image") {
-    const queryToUse = plan.searchQuery || cleanKeywordFallback(message) || message;
-    const matches = await searchWebImages(queryToUse, {
-      count: 2,
-      language: plan.language || "English"
-    });
-
-    if (matches.length > 0) {
-      return {
-        html: formatImageReferenceHtml(queryToUse, matches),
-        contentType: resolvedType,
-        mode: "image_search",
-        docAction: "new",
-        sources: matches.map((m) => ({
-          title: m.title,
-          url: m.sourceUrl,
-          domain: m.sourceDomain
-        }))
-      };
-    }
-
-    return {
-      html: `
-<h2>No Matching Open Image Found</h2>
-<p>I searched open image catalogs for <strong>${escapeHtml(
-        queryToUse
-      )}</strong>, and didn't find a matching open-licensed image in ${escapeHtml(
-        plan.language || "English"
-      )}.</p>
-<p>Would you like me to <strong>generate a custom classroom resource or visual</strong> for this topic instead? (Generated materials are labeled as custom classroom drafts rather than official documents.)</p>
-      `.trim(),
-      contentType: resolvedType,
-      mode: "search_fallback",
-      docAction: "new"
-    };
-  }
-
   const formatRules = getFormatInstructions(resolvedType);
   const authenticityRule =
     "NEVER label, brand, or present AI-generated content as an official exam, state, district, or government document; always treat generated items as custom classroom resources.";
@@ -1166,14 +912,14 @@ export async function generateTeacherDocument({
     docAction === "update"
       ? `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
-Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
+Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table>.
 Do NOT use markdown code fences.
 ${authenticityRule}
 ${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
 You are updating or extending an existing classroom document. Preserve existing sections unless asked to simplify or revise them, and integrate the teacher's requested change cleanly into the full HTML document.`
       : `You are an EDUAI curriculum assistant.
 ALWAYS output clean HTML only.
-Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table> or <svg>.
+Use <h2>, <h3>, <p>, <ul>, <li>, <strong>, and when appropriate <table>.
 Do NOT use markdown code fences.
 ${authenticityRule}
 ${subjectHint ? `Class subject context: ${subjectHint}.\n` : ""}${formatRules}
@@ -1209,11 +955,95 @@ Create a complete, well-structured HTML classroom document for the teacher's req
     htmlReply = "<p>Sorry, the document engine encountered an issue.</p>";
   }
 
-  htmlReply = htmlReply
+  return htmlReply
     .replace(/^```html/i, "")
     .replace(/^```/, "")
     .replace(/```$/, "")
     .trim();
+}
+
+export async function generateTeacherDocument({
+  message,
+  currentDocument = "",
+  history = [],
+  contentType = "",
+  classId = "",
+  behaviorSettings = null
+}) {
+  const globalMemory = await getGlobalMemory();
+
+  if (!globalMemory.firstTimeTeacherContentChat) {
+    await updateGlobalMemory({ firstTimeTeacherContentChat: true });
+    return {
+      html: `
+<h2>Welcome to the EDUAI Content Chat!</h2>
+<p>This tool generates custom lessons, worksheets, quizzes, rubrics, and classroom visuals.</p>
+<p>Describe the classroom resource or visual you'd like to create.</p>
+      `.trim(),
+      contentType: "general",
+      mode: "document",
+      docAction: "new"
+    };
+  }
+
+  const subjectHint = inferClassSubject(classId);
+  const hasExistingDocument = Boolean(currentDocument && currentDocument.trim());
+  const plan = await planTeacherContentRequest(
+    message,
+    contentType,
+    subjectHint,
+    hasExistingDocument
+  );
+  const resolvedType = plan.contentType;
+  const promptToUse = plan.effectivePrompt || message;
+  const docAction = hasExistingDocument ? "update" : "new";
+
+  if (plan.kind === "visual") {
+    const subjectLabel = plan.visualPrompt || cleanKeywordFallback(message) || message;
+    const imagePrompt = `Clean educational classroom illustration of ${subjectLabel}, clear visual structure, high contrast, textbook graphic style, no watermarks`;
+    const dataUrl = await generateAIImage(imagePrompt);
+
+    if (dataUrl) {
+      return {
+        html: `
+<h2>Custom Visual: ${escapeHtml(subjectLabel)}</h2>
+<figure class="eduai-reference-card">
+  <img src="${dataUrl}" alt="${escapeHtml(subjectLabel)}" />
+  <figcaption class="eduai-reference-caption">${escapeHtml(subjectLabel)}</figcaption>
+  <p class="eduai-reference-source">Custom AI-generated classroom visual (not an official or sourced photograph).</p>
+</figure>
+        `.trim(),
+        contentType: "diagram",
+        mode: "image_generated",
+        docAction: "new"
+      };
+    }
+
+    const fallbackHtml = await generateHtmlDocument({
+      promptToUse: `Create a clear, structured visual breakdown and step-by-step explanation for: ${subjectLabel}`,
+      currentDocument,
+      history,
+      resolvedType: "diagram",
+      subjectHint,
+      docAction: "new"
+    });
+
+    return {
+      html: fallbackHtml,
+      contentType: "diagram",
+      mode: "document",
+      docAction: "new"
+    };
+  }
+
+  const htmlReply = await generateHtmlDocument({
+    promptToUse,
+    currentDocument,
+    history,
+    resolvedType,
+    subjectHint,
+    docAction
+  });
 
   return {
     html: htmlReply,

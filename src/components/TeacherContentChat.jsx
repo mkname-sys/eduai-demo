@@ -15,7 +15,11 @@ const SUGGESTED_PROMPTS = [
   { label: "Create a Quiz", prompt: "Create a Quiz", contentType: "quiz" },
   { label: "Generate a Rubric", prompt: "Generate a Rubric", contentType: "rubric" },
   { label: "Create a Worksheet", prompt: "Create a Worksheet", contentType: "worksheet" },
-  { label: "Find a Reference Visual", prompt: "Find a reference diagram", contentType: "diagram" }
+  {
+    label: "Generate a Visual",
+    prompt: "Generate a custom classroom visual",
+    contentType: "diagram"
+  }
 ];
 
 const DOCUMENT_ACTIONS = [
@@ -23,7 +27,7 @@ const DOCUMENT_ACTIONS = [
   { label: "Simplify", prompt: "Simplify the document.", contentType: "general" },
   { label: "Worksheet", prompt: "Add a worksheet.", contentType: "worksheet" },
   { label: "Quiz", prompt: "Add a quiz.", contentType: "quiz" },
-  { label: "Diagram", prompt: "Add a diagram.", contentType: "diagram" }
+  { label: "Visual", prompt: "Generate a custom classroom visual.", contentType: "diagram" }
 ];
 
 const SANITIZE_CONFIG = {
@@ -579,7 +583,6 @@ export default function TeacherContentChat() {
       setLoadingTabId(null);
     }
   }
-
   return (
     <div style={styles.workspaceInner}>
       <style>{`
@@ -704,15 +707,9 @@ export default function TeacherContentChat() {
         .eduai-inline-prose tr {
           break-inside: avoid;
         }
-        .eduai-reference-grid {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 14px;
-          margin: 12px 0 18px;
-        }
         .eduai-reference-card {
-          margin: 0;
-          max-width: 480px;
+          margin: 12px 0 18px;
+          max-width: 520px;
           background-color: ${colors.bgElevated};
           border: 1px solid ${colors.borderStrong};
           border-radius: 8px;
@@ -721,7 +718,7 @@ export default function TeacherContentChat() {
         .eduai-reference-card img {
           display: block;
           max-width: 100%;
-          max-height: 300px;
+          max-height: 360px;
           width: auto;
           height: auto;
           object-fit: contain;
@@ -742,14 +739,10 @@ export default function TeacherContentChat() {
           font-size: 12px !important;
           color: ${colors.textSecondary} !important;
         }
-        .eduai-reference-source a {
-          color: #60a5fa;
-          text-decoration: underline;
-        }
         .eduai-inline-prose img {
           display: block;
-          max-width: 480px;
-          max-height: 300px;
+          max-width: 520px;
+          max-height: 360px;
           width: auto;
           height: auto;
           object-fit: contain;
@@ -758,16 +751,6 @@ export default function TeacherContentChat() {
           border: 1px solid #d1d5db;
           border-radius: 6px;
           padding: 6px;
-        }
-        .eduai-inline-prose svg {
-          display: block;
-          max-width: 100%;
-          height: auto;
-          margin: 16px 0;
-          background-color: #ffffff;
-          border: 1px solid #d1d5db;
-          border-radius: 8px;
-          padding: 8px;
         }
         @media print {
           @page { margin: 0.6in; }
@@ -792,7 +775,7 @@ export default function TeacherContentChat() {
             border: 1px solid #333333 !important;
           }
           .eduai-inline-prose blockquote { border-left-color: #111111 !important; }
-          .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose tr, .eduai-inline-prose svg, .eduai-reference-card {
+          .eduai-inline-prose h2, .eduai-inline-prose h3, .eduai-inline-prose p, .eduai-inline-prose li, .eduai-inline-prose blockquote, .eduai-inline-prose tr, .eduai-reference-card {
             break-inside: avoid;
           }
         }
