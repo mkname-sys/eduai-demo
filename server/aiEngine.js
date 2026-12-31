@@ -776,11 +776,21 @@ async function planTeacherContentRequest(
   const text = String(message || "").trim();
   const visualRequested = isVisualRequest(text, validExplicit);
 
+  if (visualRequested) {
+    const cleanedVisualPrompt = cleanKeywordFallback(text) || text;
+    return {
+      action: "generate",
+      kind: "visual",
+      visualPrompt: cleanedVisualPrompt,
+      contentType: "diagram",
+      effectivePrompt: text
+    };
+  }
+
   if (
     validExplicit &&
     validExplicit !== "diagram" &&
-    validExplicit !== "general" &&
-    !visualRequested
+    validExplicit !== "general"
   ) {
     return {
       action: "generate",
@@ -801,7 +811,6 @@ async function planTeacherContentRequest(
           content: `You are the content planner for EDUAI Teacher Content Studio.
 All requests generate custom classroom material (never search external web/document catalogs).
 Decide whether the teacher wants a custom visual/diagram ("kind": "visual") or a text/table classroom document ("kind": "document").
-- "kind": Use "visual" when asking for a picture, photo, diagram, chart, map, or visual illustration. Use "document" for lessons, quizzes, worksheets, rubrics, or general classroom guides.
 - "visualPrompt": Concise 4-10 word visual subject prompt (stripped of filler words like "show me" or "generate"). Do NOT force "${subjectHint || "general"}" onto the subject if the user asked for a different topic.
 - "contentType": one of "rubric", "diagram", "lesson", "quiz", "worksheet", "general".
 
@@ -828,11 +837,7 @@ Reply ONLY with valid JSON:
         ? String(parsed.contentType).toLowerCase()
         : validExplicit || detectContentTypeFromText(text);
 
-      const isVisual =
-        parsed.kind === "visual" ||
-        plannedType === "diagram" ||
-        visualRequested;
-
+      const isVisual = parsed.kind === "visual" || plannedType === "diagram";
       const cleanedVisualPrompt =
         String(parsed.visualPrompt || "")
           .replace(/^["']|["']$/g, "")
@@ -852,11 +857,9 @@ Reply ONLY with valid JSON:
 
   return {
     action: "generate",
-    kind: visualRequested ? "visual" : "document",
-    visualPrompt: visualRequested ? cleanKeywordFallback(text) || text : "",
-    contentType: visualRequested
-      ? "diagram"
-      : validExplicit || detectContentTypeFromText(text),
+    kind: "document",
+    visualPrompt: "",
+    contentType: validExplicit || detectContentTypeFromText(text),
     effectivePrompt: text
   };
 }
@@ -1000,7 +1003,7 @@ export async function generateTeacherDocument({
 
   if (plan.kind === "visual") {
     const subjectLabel = plan.visualPrompt || cleanKeywordFallback(message) || message;
-    const imagePrompt = `Clean educational classroom illustration of ${subjectLabel}, clear visual structure, high contrast, textbook graphic style, no watermarks`;
+    const imagePrompt = `Educational science diagram of ${subjectLabel}, clear labeled illustration on a clean white background, crisp lines, textbook style, no watermarks`;
     const dataUrl = await generateAIImage(imagePrompt);
 
     if (dataUrl) {
@@ -1019,19 +1022,13 @@ export async function generateTeacherDocument({
       };
     }
 
-    const fallbackHtml = await generateHtmlDocument({
-      promptToUse: `Create a clear, structured visual breakdown and step-by-step explanation for: ${subjectLabel}`,
-      currentDocument,
-      history,
-      resolvedType: "diagram",
-      subjectHint,
-      docAction: "new"
-    });
-
     return {
-      html: fallbackHtml,
+      html: `
+<h2>Visual Generation Unavailable</h2>
+<p>Could not generate an image for <strong>${escapeHtml(subjectLabel)}</strong> right now. Verify that <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code> are set in Render's Environment settings and check server logs for any Cloudflare API error.</p>
+      `.trim(),
       contentType: "diagram",
-      mode: "document",
+      mode: "image_error",
       docAction: "new"
     };
   }
