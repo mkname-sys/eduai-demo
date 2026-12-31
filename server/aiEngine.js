@@ -994,8 +994,8 @@ function formatDocumentReferenceHtml(query, docs) {
     .join("\n");
 
   return `
-<h2>Reference Documents &amp; Links: ${escapeHtml(query)}</h2>
-<p>Reference sources found for your lookup. You can open these links for external reference or reply <strong>yes</strong> to generate a custom classroom draft instead.</p>
+<h2>Reference Documents: ${escapeHtml(query)}</h2>
+<p>Reference entries found for your lookup. Open any source link below or reply <strong>yes</strong> to generate a custom classroom draft instead.</p>
 <ul>
 ${itemsHtml}
 </ul>
@@ -1017,8 +1017,12 @@ SPECIALIZED RUBRIC FORMAT:
     case "diagram":
       return `
 SPECIALIZED DIAGRAM FORMAT:
-- Include a clean, self-contained inline <svg viewBox="0 0 800 360" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"> diagram representing the requested concept or process.
-- Use clear <rect>, <circle>, <line>, <path>, and <text> elements with readable font sizes (13px–16px), distinct fills/strokes, and short labels so text does not overlap or clip.
+- Include a clean, self-contained inline <svg viewBox="0 0 800 320" width="100%" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"> diagram representing the requested concept or process.
+- LAYOUT RULES (MANDATORY so text never overlaps or clips):
+  - Place boxes in a single horizontal row (or 2 clean rows max) with at least 36px of gap between boxes.
+  - Every <rect> box must be at least width="170" height="64" rx="10".
+  - Put ONLY 1–3 short words per <text> label, font-size="14", text-anchor="middle", dominant-baseline="middle", centered at the exact midpoint (x + width/2, y + height/2) of its box.
+  - Connect boxes with clean <line> arrows outside the boxes—never draw lines or circles across text.
 - Accompany the <svg> with a concise <h2> title and short <p> explanation.`;
     case "quiz":
       return `
