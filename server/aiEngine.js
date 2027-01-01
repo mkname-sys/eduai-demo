@@ -767,23 +767,23 @@ function buildClassroomVisualPrompt(subjectLabel = "", subjectHint = "") {
   let structureCues = "";
   if (lower.includes("mitosis") || (lower.includes("cell") && lower.includes("plant"))) {
     structureCues =
-      "rectangular rigid plant cell wall with green chloroplasts, showing chromosomes separating cleanly without garbled text";
+      "rectangular rigid plant cell wall with green chloroplasts, showing chromosomes separating cleanly";
   } else if (lower.includes("water cycle")) {
     structureCues =
-      "landscape showing evaporation rising from water, clouds forming, precipitation falling onto mountains and rivers, with simple directional arrows and no garbled text";
+      "landscape showing evaporation rising from water, clouds forming, precipitation falling onto mountains and rivers, with simple directional arrows";
   } else if (lower.includes("layers of earth") || lower.includes("earth layers")) {
     structureCues =
-      "3D cross-section wedge of Earth showing distinct concentric crust, mantle, outer core, and inner core layers in contrasting colors with no garbled text";
+      "3D cross-section wedge of Earth showing distinct concentric crust, mantle, outer core, and inner core layers in contrasting colors";
   } else if (lower.includes("photosynthesis")) {
     structureCues =
-      "green leaf receiving sunlight and water with simple arrows showing energy flow, clean shapes, and no garbled text";
+      "green leaf receiving sunlight and water with simple arrows showing energy flow and clean shapes";
   } else {
     structureCues =
-      "clear, uncluttered educational illustration with distinct shapes, clean arrows, and no garbled or misspelled text";
+      "clear, uncluttered educational illustration with distinct shapes and simple arrows";
   }
 
   const subjectContext = subjectHint ? ` for ${subjectHint}` : "";
-  return `Clean classroom visual${subjectContext} of ${cleanSubject}, ${structureCues}, plain light background, high clarity, no watermarks`;
+  return `Clean classroom illustration${subjectContext} of ${cleanSubject}, ${structureCues}, plain light background, high clarity, NO text, NO words, NO labels, NO letters, NO numbers, NO watermarks`;
 }
 
 async function planTeacherContentRequest(
@@ -1040,14 +1040,24 @@ export async function generateTeacherDocument({
     const dataUrl = await generateAIImage(imagePrompt);
 
     if (dataUrl) {
+      const labelGuideHtml = await generateHtmlDocument({
+        promptToUse: `Write a short, readable "Key Parts & Labels" guide for a classroom visual about: "${message}". Use the EXACT SAME language as the teacher's request. Use a concise <h3> heading and a clean <ul> list (or short <table>) defining the main parts or stages clearly for students.`,
+        resolvedType: "general",
+        subjectHint,
+        docAction: "new"
+      });
+
       return {
         html: `
 <h2>Custom Visual: ${escapeHtml(subjectLabel)}</h2>
 <figure class="eduai-reference-card">
   <img src="${dataUrl}" alt="${escapeHtml(subjectLabel)}" />
   <figcaption class="eduai-reference-caption">${escapeHtml(subjectLabel)}</figcaption>
-  <p class="eduai-reference-source">Custom AI-generated classroom visual — review structures and labels for accuracy before classroom use.</p>
+  <p class="eduai-reference-source">Custom AI-generated classroom visual (text-free) — review accuracy before classroom use.</p>
 </figure>
+<div class="eduai-visual-key">
+  ${labelGuideHtml}
+</div>
         `.trim(),
         contentType: "diagram",
         mode: "image_generated",
