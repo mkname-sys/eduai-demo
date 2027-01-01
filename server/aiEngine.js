@@ -760,6 +760,32 @@ function isVisualRequest(message = "", explicitContentType = "") {
   );
 }
 
+function buildClassroomVisualPrompt(subjectLabel = "", subjectHint = "") {
+  const cleanSubject = String(subjectLabel || "").trim();
+  const lower = cleanSubject.toLowerCase();
+
+  let structureCues = "";
+  if (lower.includes("mitosis") || (lower.includes("cell") && lower.includes("plant"))) {
+    structureCues =
+      "rectangular rigid plant cell wall with green chloroplasts, showing chromosomes separating cleanly without garbled text";
+  } else if (lower.includes("water cycle")) {
+    structureCues =
+      "landscape showing evaporation rising from water, clouds forming, precipitation falling onto mountains and rivers, with simple directional arrows and no garbled text";
+  } else if (lower.includes("layers of earth") || lower.includes("earth layers")) {
+    structureCues =
+      "3D cross-section wedge of Earth showing distinct concentric crust, mantle, outer core, and inner core layers in contrasting colors with no garbled text";
+  } else if (lower.includes("photosynthesis")) {
+    structureCues =
+      "green leaf receiving sunlight and water with simple arrows showing energy flow, clean shapes, and no garbled text";
+  } else {
+    structureCues =
+      "clear, uncluttered educational illustration with distinct shapes, clean arrows, and no garbled or misspelled text";
+  }
+
+  const subjectContext = subjectHint ? ` for ${subjectHint}` : "";
+  return `Clean classroom visual${subjectContext} of ${cleanSubject}, ${structureCues}, plain light background, high clarity, no watermarks`;
+}
+
 async function planTeacherContentRequest(
   message = "",
   explicitContentType = "",
@@ -1010,7 +1036,7 @@ export async function generateTeacherDocument({
           ""
         )
         .trim() || rawSubject;
-    const imagePrompt = `Simple labeled science diagram of ${subjectLabel} on a plain white background, clean textbook drawing`;
+    const imagePrompt = buildClassroomVisualPrompt(subjectLabel, subjectHint);
     const dataUrl = await generateAIImage(imagePrompt);
 
     if (dataUrl) {
@@ -1020,7 +1046,7 @@ export async function generateTeacherDocument({
 <figure class="eduai-reference-card">
   <img src="${dataUrl}" alt="${escapeHtml(subjectLabel)}" />
   <figcaption class="eduai-reference-caption">${escapeHtml(subjectLabel)}</figcaption>
-  <p class="eduai-reference-source">Custom AI-generated classroom visual (not an official or sourced photograph).</p>
+  <p class="eduai-reference-source">Custom AI-generated classroom visual — review structures and labels for accuracy before classroom use.</p>
 </figure>
         `.trim(),
         contentType: "diagram",
@@ -1032,7 +1058,7 @@ export async function generateTeacherDocument({
     return {
       html: `
 <h2>Visual Generation Unavailable</h2>
-<p>Could not generate an image for <strong>${escapeHtml(subjectLabel)}</strong> right now. Verify that <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code> are set in Render's Environment settings and check server logs for any Cloudflare API error.</p>
+<p>Could not generate an image for <strong>${escapeHtml(subjectLabel)}</strong> right now. Check Render logs for any Cloudflare API or prompt filter message.</p>
       `.trim(),
       contentType: "diagram",
       mode: "image_error",
